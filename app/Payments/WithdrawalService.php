@@ -2,6 +2,7 @@
 
 namespace App\Payments;
 
+use App\Events\WithdrawalStatusUpdated;
 use App\Models\Driver;
 use App\Models\DriverWithdrawal;
 use App\Models\PaymentRefund;
@@ -82,7 +83,7 @@ class WithdrawalService
 
             $locked->debitBalance($amount);
 
-            return DriverWithdrawal::create([
+            $withdrawal = DriverWithdrawal::create([
                 'driver_id' => $locked->id,
                 'transaction_id' => $transaction->id,
                 'amount' => $amount,
@@ -95,6 +96,9 @@ class WithdrawalService
                 'provider' => $gateway->code(),
                 'reference' => 'WD-'.Str::ulid(),
             ]);
+            $this->broadcast($withdrawal);
+
+            return $withdrawal;
         });
     }
 
@@ -110,6 +114,7 @@ class WithdrawalService
 
             $locked->update(['status' => DriverWithdrawal::CANCELLED]);
             $this->releaseBalance($locked);
+            $this->broadcast($locked);
 
             return $locked->refresh();
         });
@@ -245,6 +250,7 @@ class WithdrawalService
                 'status' => DriverWithdrawal::PROCESSING,
                 'next_attempt_at' => null,
             ]);
+            $this->broadcast($locked);
         });
     }
 
@@ -274,6 +280,7 @@ class WithdrawalService
         }
 
         $succeeded = $result->status === PaymentRefund::SUCCESSFUL;
+        $previousStatus = $withdrawal->status;
 
         $withdrawal->provider_transfer_id = $result->providerRefundId ?? $withdrawal->provider_transfer_id;
         $withdrawal->status = $succeeded ? DriverWithdrawal::SUCCESSFUL : DriverWithdrawal::PROCESSING;
@@ -288,6 +295,10 @@ class WithdrawalService
         }
 
         $withdrawal->save();
+
+        if ($withdrawal->status !== $previousStatus) {
+            $this->broadcast($withdrawal);
+        }
 
         return $succeeded;
     }
@@ -306,6 +317,7 @@ class WithdrawalService
             $withdrawal->status = DriverWithdrawal::FAILED;
             $withdrawal->next_attempt_at = null;
             $withdrawal->save();
+            $this->broadcast($withdrawal);
             Log::critical('Retrait en échec', [
                 'withdrawal_id' => $withdrawal->id,
                 'driver_id' => $withdrawal->driver_id,
@@ -323,8 +335,95 @@ class WithdrawalService
         $withdrawal->save();
     }
 
-    /** Retrait abouti, après commit. Point d'accroche de la notification « retrait envoyé » (Task 5). */
+    /** Retrait abouti, après commit : notifie le chauffeur de l'envoi. */
     private function afterSent(int $withdrawalId): void
     {
+        $withdrawal = DriverWithdrawal::find($withdrawalId);
+        if (! $withdrawal) {
+            return;
+        }
+
+        $amount = self::money($withdrawal->amount);
+        $sent = $withdrawal->fee_amount > 0
+            ? self::money($withdrawal->net_amount)." F ({$amount} F moins ".self::money($withdrawal->fee_amount).' F de frais) ont été envoyés'
+            : "{$amount} F ont été envoyés";
+
+        DriverNotifier::notify(
+            $withdrawal->driver_id,
+            'Retrait envoyé',
+            $sent.' sur votre compte '.$this->methodLabel($withdrawal).' '.self::displayPhone($withdrawal->recipient_phone),
+            $withdrawal->getTable(),
+            $withdrawal->id,
+        );
+    }
+
+    /** Notification « retrait validé », envoyée une seule fois par le rattrapage. */
+    public function notifyApproved(DriverWithdrawal $withdrawal): void
+    {
+        $claimed = DriverWithdrawal::whereKey($withdrawal->id)->whereNull('approved_notified_at')
+            ->update(['approved_notified_at' => now()]);
+        if (! $claimed) {
+            return;
+        }
+
+        DriverNotifier::notify(
+            $withdrawal->driver_id,
+            'Retrait validé',
+            "Votre retrait de ".self::money($withdrawal->amount)." F est validé, l'envoi est en cours",
+            $withdrawal->getTable(),
+            $withdrawal->id,
+        );
+        $this->broadcast($withdrawal);
+    }
+
+    /** Re-crédite un retrait REJECTED / CANCELLED ; seul un refus est notifié et diffusé. */
+    public function releaseClosed(DriverWithdrawal $withdrawal): void
+    {
+        if (! $this->releaseBalance($withdrawal) || $withdrawal->status !== DriverWithdrawal::REJECTED) {
+            return;
+        }
+
+        DriverNotifier::notify(
+            $withdrawal->driver_id,
+            'Retrait refusé',
+            'Votre retrait de '.self::money($withdrawal->amount).' F a été refusé : '.$withdrawal->rejection_reason.'. Le montant est revenu sur votre solde',
+            $withdrawal->getTable(),
+            $withdrawal->id,
+        );
+        $this->broadcast($withdrawal);
+    }
+
+    private function broadcast(DriverWithdrawal $withdrawal): void
+    {
+        WithdrawalStatusUpdated::dispatch($withdrawal);
+    }
+
+    private static function money(int|string|null $amount): string
+    {
+        return number_format((int) $amount, 0, ',', ' ');
+    }
+
+    /** +2250700000001 → 07 00 00 00 01 */
+    private static function displayPhone(string $phone): string
+    {
+        $digits = substr(preg_replace('/\D+/', '', $phone), -10);
+
+        return trim(chunk_split($digits, 2, ' '));
+    }
+
+    private function methodLabel(DriverWithdrawal $withdrawal): string
+    {
+        try {
+            $gateway = $withdrawal->provider ? $this->gateways->driver($withdrawal->provider) : $this->gateways->active();
+            foreach ($gateway->supportedMethods() as $method) {
+                if ($method['code'] === $withdrawal->payment_method) {
+                    return $method['label'];
+                }
+            }
+        } catch (\Throwable $e) {
+            // Opérateur indisponible : on retombe sur le code
+        }
+
+        return $withdrawal->payment_method;
     }
 }

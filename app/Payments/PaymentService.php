@@ -596,22 +596,7 @@ class PaymentService
 
         if ($invoice?->order_source === 'transactions'
             && Transaction::find($invoice->order_id)?->user_source === 'drivers') {
-            $notification = \App\Models\DriverNotification::create([
-                'driver_id' => $payment->user_id,
-                'title' => 'Remboursement effectué',
-                'subtitle' => $subtitle,
-                'data_id' => $refund->id,
-                'type' => $refund->getTable(),
-                'is_read' => false,
-                'is_received' => false,
-            ]);
-            foreach (\App\Models\DriverDevice::where('driver_id', $payment->user_id)->get() as $device) {
-                try {
-                    \App\Jobs\SendPushNotificationDriver::dispatch($device->firebase_id, $notification);
-                } catch (\Throwable $e) {
-                    Log::error('Remboursement : push chauffeur impossible', ['refund_id' => $refund->id, 'error' => $e->getMessage()]);
-                }
-            }
+            DriverNotifier::notify($payment->user_id, 'Remboursement effectué', $subtitle, $refund->getTable(), $refund->id);
 
             return;
         }

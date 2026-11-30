@@ -50,6 +50,8 @@ class ReconcilePayments extends Command
         $this->cancelUnpaidOnlineOrders();
         $this->refundCancelledPaidOrders($payments);
         $this->processRefunds($payments);
+        $this->releaseClosedWithdrawals($withdrawals);
+        $this->notifyApprovedWithdrawals($withdrawals);
         $this->processWithdrawals($withdrawals);
 
         return self::SUCCESS;
@@ -205,6 +207,42 @@ class ReconcilePayments extends Command
             ->limit(self::REFUND_BATCH)
             ->pluck('id')
             ->each(fn (int $id) => ProcessRefund::dispatch($id));
+    }
+
+    /** Retraits rejetés (dashboard) ou annulés dont le solde n'a pas encore été re-crédité. */
+    private function releaseClosedWithdrawals(WithdrawalService $withdrawals): void
+    {
+        DriverWithdrawal::whereIn('status', [DriverWithdrawal::REJECTED, DriverWithdrawal::CANCELLED])
+            ->whereNull('balance_released_at')
+            ->orderBy('id')
+            ->limit(self::REFUND_BATCH)
+            ->get()
+            ->each(function (DriverWithdrawal $withdrawal) use ($withdrawals) {
+                try {
+                    $withdrawals->releaseClosed($withdrawal);
+                } catch (\Throwable $e) {
+                    Log::error('payments:reconcile : re-crédit de retrait impossible', ['withdrawal_id' => $withdrawal->id, 'error' => $e->getMessage()]);
+                }
+            });
+    }
+
+    /** Retraits validés par l'admin dont le chauffeur n'a pas encore été prévenu. */
+    private function notifyApprovedWithdrawals(WithdrawalService $withdrawals): void
+    {
+        DriverWithdrawal::where('status', '<>', DriverWithdrawal::REQUESTED)
+            ->whereNotIn('status', [DriverWithdrawal::REJECTED, DriverWithdrawal::CANCELLED])
+            ->whereNotNull('reviewed_at')
+            ->whereNull('approved_notified_at')
+            ->orderBy('id')
+            ->limit(self::REFUND_BATCH)
+            ->get()
+            ->each(function (DriverWithdrawal $withdrawal) use ($withdrawals) {
+                try {
+                    $withdrawals->notifyApproved($withdrawal);
+                } catch (\Throwable $e) {
+                    Log::error('payments:reconcile : notification de validation impossible', ['withdrawal_id' => $withdrawal->id, 'error' => $e->getMessage()]);
+                }
+            });
     }
 
     private function processWithdrawals(WithdrawalService $withdrawals): void
