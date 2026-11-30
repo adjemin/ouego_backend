@@ -36,6 +36,23 @@ class DriverBalanceTest extends TestCase
     }
 
     /** @test */
+    public function a_null_balance_counts_as_zero()
+    {
+        $driver = Driver::factory()->create();
+        Driver::whereKey($driver->id)->update(['current_balance' => null, 'old_balance' => null]);
+        $driver = Driver::find($driver->id);
+        $this->assertNull($driver->current_balance);
+
+        $driver->creditBalance(1500);
+        $this->assertEquals(1500, $driver->fresh()->current_balance);
+        $this->assertEquals(0, $driver->fresh()->old_balance);
+
+        $driver->debitBalance(500);
+        $this->assertEquals(1000, $driver->fresh()->current_balance);
+        $this->assertEquals(1500, $driver->fresh()->old_balance);
+    }
+
+    /** @test */
     public function credit_and_debit_still_record_their_transactions()
     {
         $driver = Driver::factory()->create(['current_balance' => 1000, 'old_balance' => 0]);

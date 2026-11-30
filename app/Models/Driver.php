@@ -169,8 +169,9 @@ class Driver extends Authenticatable  implements JWTSubject
     private function applyBalanceDelta($delta): void
     {
         static::withTrashed()->whereKey($this->getKey())->update([
-            'old_balance' => DB::raw('current_balance'),
-            'current_balance' => DB::raw('current_balance + '.((float) $delta)),
+            // Solde NULL (colonne nullable) traité comme 0 : sinon NULL + Δ reste NULL et le montant est perdu
+            'old_balance' => DB::raw('COALESCE(current_balance, 0)'),
+            'current_balance' => DB::raw('COALESCE(current_balance, 0) + '.((float) $delta)),
         ]);
 
         $fresh = static::withTrashed()->whereKey($this->getKey())->first(['current_balance', 'old_balance']);

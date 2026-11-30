@@ -258,7 +258,7 @@ Réponse 200, `message` « Demande de retrait enregistrée », `data` = le retra
 }
 ```
 
-(d'autres champs techniques sont présents, à ignorer.) Rafraîchir le solde du chauffeur : il est déjà débité.
+Rafraîchir le solde du chauffeur : il est déjà débité.
 
 Erreurs :
 
