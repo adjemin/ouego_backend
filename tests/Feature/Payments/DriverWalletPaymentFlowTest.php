@@ -15,7 +15,7 @@ use Tests\TestCase;
 
 /**
  * Dépôt sur le portefeuille chauffeur via l'opérateur actif : le solde ne bouge qu'à la confirmation
- * de l'opérateur, une seule fois. Retrait : confirmé par l'ancien webhook générique, inchangé.
+ * de l'opérateur, une seule fois. Les retraits sont couverts par DriverWithdrawalRequestTest.
  */
 class DriverWalletPaymentFlowTest extends TestCase
 {
@@ -154,18 +154,6 @@ class DriverWalletPaymentFlowTest extends TestCase
     }
 
     /** @test */
-    public function a_webhook_with_an_unknown_status_changes_nothing()
-    {
-        $reference = $this->withdraw(400);
-
-        $this->webhook($reference, 'WHATEVER')
-            ->assertOk()
-            ->assertJsonPath('error.message', 'MISSING_TRANSACTION_STATUS');
-
-        $this->assertEquals(1000, $this->driver->fresh()->current_balance);
-    }
-
-    /** @test */
     public function the_legacy_webhook_cannot_validate_a_deposit()
     {
         $payment = $this->deposit(5000);
@@ -197,16 +185,6 @@ class DriverWalletPaymentFlowTest extends TestCase
     }
 
     /** @test */
-    public function a_failed_withdrawal_webhook_keeps_the_balance()
-    {
-        $reference = $this->withdraw(400);
-
-        $this->webhook($reference, Payment::STATUS_FAILED)->assertJson(['status' => 'OK']);
-
-        $this->assertEquals(1000, $this->driver->fresh()->current_balance);
-    }
-
-    /** @test */
     public function a_webhook_for_an_unknown_reference_is_ignored()
     {
         $this->webhook('UNKNOWN-REF', Payment::STATUS_SUCCESSFUL)
@@ -222,32 +200,6 @@ class DriverWalletPaymentFlowTest extends TestCase
         $this->postJson('/api/v1/payments/webhook', ['status' => Payment::STATUS_SUCCESSFUL])
             ->assertOk()
             ->assertJsonPath('error.message', 'Transaction not found');
-    }
-
-    /** @test */
-    public function a_successful_withdrawal_webhook_debits_the_driver_balance()
-    {
-        $payment = $this->actingAs($this->driver, 'api-drivers')
-            ->postJson('/api/v1/drivers/transactions/balance/withdraw', ['amount' => 400])
-            ->assertOk()
-            ->json('data');
-
-        $this->assertEquals(1000, $this->driver->fresh()->current_balance);
-
-        $this->webhook($payment['payment_reference'], Payment::STATUS_SUCCESSFUL)->assertJson(['status' => 'OK']);
-
-        $this->assertEquals(600, $this->driver->fresh()->current_balance);
-    }
-
-    /** @test */
-    public function a_withdrawal_above_the_balance_is_refused()
-    {
-        $this->actingAs($this->driver, 'api-drivers')
-            ->postJson('/api/v1/drivers/transactions/balance/withdraw', ['amount' => 1500])
-            ->assertStatus(400);
-
-        $this->assertSame(0, Payment::count());
-        $this->assertEquals(1000, $this->driver->fresh()->current_balance);
     }
 
     /** @test */
@@ -299,29 +251,6 @@ class DriverWalletPaymentFlowTest extends TestCase
         $this->assertEquals(1000, $other->fresh()->current_balance);
     }
 
-    /** @test */
-    public function a_driver_cannot_withdraw_from_another_driver_wallet()
-    {
-        $victim = Driver::factory()->create(['current_balance' => 100000, 'old_balance' => 100000]);
-
-        // Le solde vérifié est celui du chauffeur connecté (1000), pas celui de la victime
-        $this->actingAs($this->driver, 'api-drivers')
-            ->postJson('/api/v1/drivers/transactions/balance/withdraw', ['driver_id' => $victim->id, 'amount' => 50000])
-            ->assertStatus(400);
-
-        $reference = $this->actingAs($this->driver, 'api-drivers')
-            ->postJson('/api/v1/drivers/transactions/balance/withdraw', ['driver_id' => $victim->id, 'amount' => 400])
-            ->assertOk()
-            ->assertJsonPath('data.user_id', $this->driver->id)
-            ->json('data.payment_reference');
-        $this->app['auth']->forgetGuards();
-
-        $this->webhook($reference, Payment::STATUS_SUCCESSFUL)->assertJson(['status' => 'OK']);
-
-        $this->assertEquals(100000, $victim->fresh()->current_balance);
-        $this->assertEquals(600, $this->driver->fresh()->current_balance);
-    }
-
     private function deposit(int $amount): Payment
     {
         $id = $this->actingAs($this->driver, 'api-drivers')
@@ -332,17 +261,6 @@ class DriverWalletPaymentFlowTest extends TestCase
         $this->app['auth']->forgetGuards();
 
         return Payment::findOrFail($id);
-    }
-
-    private function withdraw(int $amount): string
-    {
-        $reference = $this->actingAs($this->driver, 'api-drivers')
-            ->postJson('/api/v1/drivers/transactions/balance/withdraw', ['amount' => $amount])
-            ->assertOk()
-            ->json('data.payment_reference');
-        $this->app['auth']->forgetGuards();
-
-        return $reference;
     }
 
     private function confirm(Payment $payment, GatewayPaymentStatus $status): void
