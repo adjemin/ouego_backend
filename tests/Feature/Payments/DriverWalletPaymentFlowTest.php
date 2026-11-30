@@ -154,55 +154,6 @@ class DriverWalletPaymentFlowTest extends TestCase
     }
 
     /** @test */
-    public function the_legacy_webhook_cannot_validate_a_deposit()
-    {
-        $payment = $this->deposit(5000);
-
-        $this->webhook($payment->payment_reference, Payment::STATUS_SUCCESSFUL)
-            ->assertOk()
-            ->assertJson(['status' => 'KO']);
-
-        $this->assertSame(Payment::STATUS_PENDING, $payment->fresh()->status);
-        $this->assertSame(Invoice::UNPAID, Invoice::find($payment->invoice_id)->status);
-        $this->assertEquals(1000, $this->driver->fresh()->current_balance);
-    }
-
-    /** @test */
-    public function the_legacy_webhook_cannot_validate_an_order_payment()
-    {
-        $invoice = Invoice::create([
-            'order_id' => 999, 'customer_id' => 1, 'reference' => 'ORDER-999',
-            'total' => 5000, 'status' => Invoice::UNPAID, 'currency_code' => 'XOF',
-        ]);
-        Payment::create([
-            'invoice_id' => $invoice->id, 'payment_reference' => 'OUEGO-ORDER-1', 'amount' => 5000,
-            'status' => Payment::STATUS_PENDING, 'is_waiting' => true, 'is_completed' => false,
-        ]);
-
-        $this->webhook('OUEGO-ORDER-1', Payment::STATUS_SUCCESSFUL)->assertJson(['status' => 'KO']);
-
-        $this->assertSame(Invoice::UNPAID, $invoice->fresh()->status);
-    }
-
-    /** @test */
-    public function a_webhook_for_an_unknown_reference_is_ignored()
-    {
-        $this->webhook('UNKNOWN-REF', Payment::STATUS_SUCCESSFUL)
-            ->assertOk()
-            ->assertJsonPath('error.message', 'Transaction not found');
-
-        $this->assertEquals(1000, $this->driver->fresh()->current_balance);
-    }
-
-    /** @test */
-    public function a_webhook_without_transaction_id_is_rejected_cleanly()
-    {
-        $this->postJson('/api/v1/payments/webhook', ['status' => Payment::STATUS_SUCCESSFUL])
-            ->assertOk()
-            ->assertJsonPath('error.message', 'Transaction not found');
-    }
-
-    /** @test */
     public function a_deposit_below_the_minimum_is_refused()
     {
         $this->actingAs($this->driver, 'api-drivers')
@@ -266,10 +217,5 @@ class DriverWalletPaymentFlowTest extends TestCase
     private function confirm(Payment $payment, GatewayPaymentStatus $status): void
     {
         app(PaymentService::class)->applyStatus($payment, $status);
-    }
-
-    private function webhook(string $reference, string $status)
-    {
-        return $this->postJson('/api/v1/payments/webhook', ['transaction_id' => $reference, 'status' => $status]);
     }
 }

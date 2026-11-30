@@ -65,11 +65,6 @@ Route::prefix('v1/')->group(function () {
     // Webhook signé d'un opérateur de paiement (Jèko : /payments/webhook/jeko)
     Route::post('payments/webhook/{provider}', [App\Http\Controllers\API\PaymentWebhookController::class, 'handle'])->name('payments.webhook.provider');
 
-    // Ancien webhook générique : confirme uniquement les retraits chauffeur
-    Route::post('payments/webhook', [App\Http\Controllers\API\PaymentAPIController::class, 'webhook']);
-
-    Route::get('payments/webhook', [App\Http\Controllers\API\PaymentAPIController::class, 'webhook']);
-
 
     //Confirmer une course (client)
     Route::put('orders/{id}/confirm', [App\Http\Controllers\API\OrderAPIController::class, 'confirm'])->middleware("auth.customer:api-customers");
