@@ -209,6 +209,28 @@ administrateur OUEGO valide ou refuse, puis l'argent est envoyé par transfert. 
 link : tout se suit par l'API, l'event temps réel et les notifications. Un chauffeur n'a **qu'un retrait en cours**
 à la fois.
 
+#### Formulaire de retrait
+
+| Champ | Contenu | Règle côté app |
+|---|---|---|
+| Solde disponible | `current_balance` du profil chauffeur | affiché en haut ; rafraîchi à l'ouverture de l'écran |
+| Montant | saisi par le chauffeur, en F CFA, entier | ≥ 100 et ≤ min(solde, 2 000 000 F) |
+| Moyen | liste de `GET /api/v1/payments/methods` (§1) | obligatoire ; ne pas coder la liste en dur |
+| Numéro qui reçoit l'argent | **pré-rempli avec le numéro du compte chauffeur**, modifiable | obligatoire ; 10 chiffres ivoiriens (voir « Demander un retrait ») |
+| Récapitulatif | résultat du devis : frais et montant reçu | « 150 F de frais, vous recevrez 9 850 F » |
+
+Comportement :
+
+1. À l'ouverture : relire la liste des retraits (`GET drivers/withdrawals`). Si un retrait est `REQUESTED`,
+   `APPROVED`, `PROCESSING` ou `FAILED`, ne pas proposer le formulaire : afficher le retrait en cours (et le bouton
+   « Annuler » s'il est `REQUESTED`).
+2. À chaque changement de montant ou de moyen (avec un léger délai de saisie) : appeler le devis ci-dessous et
+   mettre à jour le récapitulatif.
+3. Désactiver « Confirmer » tant que le montant est hors limites, que le moyen ou le numéro manque, ou que
+   `net_amount` du devis est **inférieur à 100 F** (le serveur refuserait avec « Montant trop faible après frais »).
+4. Avant l'envoi, demander confirmation : montant débité, frais, montant reçu, moyen et numéro.
+5. Après la réponse 200 : rafraîchir le solde (déjà débité) et afficher le retrait « En attente de validation ».
+
 #### Devis des frais
 
 ```
@@ -221,7 +243,9 @@ Authorization: Bearer <jwt chauffeur>
 ```
 
 `net_amount` est ce que le chauffeur recevra. L'afficher avant la confirmation (« 150 F de frais, vous recevrez
-9 850 F »). Le devis n'est qu'indicatif : les frais sont figés à la demande. Erreur : 422 « Données invalides »
+9 850 F »). Le devis n'est qu'indicatif : les frais sont figés à la demande. Le devis **ne vérifie ni le moyen, ni
+le solde, ni le minimum net** : il peut renvoyer un `net_amount` inférieur à 100 F sans erreur ; c'est à l'app de
+bloquer la confirmation dans ce cas. Erreur : 422 « Données invalides »
 (`amount` < 100 ou `payment_method` absent).
 
 #### Demander un retrait
@@ -236,7 +260,7 @@ Content-Type: application/json
 
 - `amount` : entier en F CFA, **minimum 100**, au plus le solde.
 - `payment_method` : un `code` de `GET /api/v1/payments/methods` (§1).
-- `phone` : numéro ivoirien à 10 chiffres ; les formats `+225…`, `00225…`, `225…`, avec espaces, points ou tirets,
+- `phone` : numéro ivoirien à 10 chiffres ; les formats `+225…`, `00225…`, `225…`, avec espaces, points, tirets ou parenthèses,
   sont acceptés. Le serveur le normalise en `+225XXXXXXXXXX`.
 - Le portefeuille est toujours celui du chauffeur connecté (un `driver_id` envoyé est ignoré).
 
@@ -265,15 +289,16 @@ Erreurs :
 | Code | Message | Conduite à tenir |
 |---|---|---|
 | 422 | « Veuillez mettre à jour l'application pour effectuer un retrait » | ancienne version d'app (`payment_method` ou `phone` absent) : inviter à mettre à jour |
-| 422 | « Données invalides » | montant < 100 ou champ manquant : bug app |
+| 422 | « Données invalides » | `amount` absent, non numérique ou < 100 : bug app (un `payment_method` ou `phone` absent donne le message précédent) |
 | 422 | « Numéro de téléphone invalide » | demander de corriger le numéro |
 | 400 | « Moyen de paiement non supporté » | recharger `payments/methods` |
 | 400 | « Montant trop élevé pour un retrait » | plafond de l'opérateur (2 000 000 F) |
 | 400 | « Montant trop faible après frais » | net inférieur à 100 F : proposer un montant plus élevé |
 | 400 | « Vous avez déjà un retrait en cours » | afficher le retrait en cours (liste ci-dessous) |
 | 400 | « Solde insuffisant » | rafraîchir le solde |
-| 502 | « Le service de paiement n'a pas répondu, veuillez réessayer » | proposer « Réessayer » |
 | 503 | « Le paiement en ligne est momentanément indisponible » | réessayer plus tard |
+
+La demande n'appelle pas Jèko (l'envoi a lieu après validation) : elle ne renvoie jamais de 502.
 
 #### Lister les retraits
 
@@ -476,7 +501,12 @@ serveur le rembourse automatiquement : le client reçoit la notification « Remb
 | « Remboursement effectué » (chauffeur, push) | recharge remboursée | `payment_refunds` / id remboursement |
 | « Retrait validé » / « Retrait envoyé » / « Retrait refusé » (chauffeur) | étapes d'un retrait (§3.1) | `driver_withdrawals` / id retrait |
 
-Au tap, ouvrir le détail de la commande concernée (`data_id`).
+Au tap, selon le `type` :
+
+- `orders` : ouvrir le détail de la commande (`data_id` = id de la commande) ;
+- `driver_withdrawals` : retrouver le retrait dans `GET drivers/withdrawals` (`data_id` = id du retrait, voir §3.1) ;
+- `payment_refunds` : ouvrir l'historique du portefeuille (`data_id` = id du remboursement, pas d'écran de détail) ;
+- `transactions` (« Retrait annulé » à la mise en service) : ouvrir l'écran de retrait.
 
 ---
 
