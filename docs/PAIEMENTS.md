@@ -82,8 +82,9 @@ Le webhook vérifie la signature `Jeko-Signature` (HMAC-SHA256 du corps brut), p
 avant d'agir : un corps falsifié mais bien signé ne suffit pas à créditer. Il répond 200 même quand le paiement est
 inconnu ou que Jèko ne répond pas, car Jèko désactive un webhook après 15 échecs. Une signature invalide répond 401.
 
-L'ancien webhook `api/v1/payments/webhook` (sans opérateur) ne traite plus que les **retraits** ; il ne doit pas
-être retiré tant que les retraits en dépendent.
+L'ancien webhook `api/v1/payments/webhook` (sans opérateur) **n'existe plus** : tout passe par
+`payments/webhook/{provider}`. Les transferts de retraits chauffeur (§9) et de remboursements reviennent par ce même
+webhook, rattachés par leur référence (`WD-…-n`, `RF-…-n`).
 
 ## 4. Tâches planifiées et file
 
@@ -94,9 +95,13 @@ L'ancien webhook `api/v1/payments/webhook` (sans opérateur) ne traite plus que 
      les heures pendant 24 h (paiement tardif) ;
   2. annule les commandes en ligne non payées (§2) ;
   3. rembourse les commandes en ligne annulées hors API (dashboard, SQL) dont le paiement a réussi ;
-  4. relit les remboursements en cours et relance ceux dont l'essai suivant est dû.
-- Le job `ProcessRefund` passe par la file `database` : le service **worker** (`php artisan queue:work`) doit
-  tourner. S'il est arrêté, `payments:reconcile` relance les remboursements en attente.
+  4. relit les remboursements en cours et relance ceux dont l'essai suivant est dû ;
+  5. retraits chauffeur : re-crédite les retraits `REJECTED` / `CANCELLED` non encore re-crédités, notifie les
+     retraits validés (`APPROVED`) par le dashboard, envoie ceux dont l'essai est dû, relit ceux en
+     `PROCESSING` (§9).
+- Les jobs `ProcessRefund` et `ProcessWithdrawal` passent par la file `database` : le service **worker**
+  (`php artisan queue:work`) doit tourner. S'il est arrêté, `payments:reconcile` relance les remboursements et
+  les retraits en attente.
 
 ## 5. Premier test en production
 
@@ -178,3 +183,89 @@ payée est alors remboursée. Les commandes `PERFORMER_NOT_FOUND` antérieures �
 5. Basculer : `UPDATE settings SET value = '<code>' WHERE name = 'PAYMENT_ACTIVE_PROVIDER'`.
 
 La logique métier (états, effets, remboursements) est dans `App\Payments\PaymentService` et ne change pas.
+
+## 9. Retraits chauffeur
+
+Un chauffeur retire son solde vers son compte Mobile Money (`POST /api/v1/drivers/transactions/balance/withdraw`
+`{amount, payment_method, phone}`). Le solde est **débité dès la demande**, puis un **super-admin** valide ou refuse
+dans le dashboard `ouego_admin` (ressource « Retraits »). Une fois validé, l'API envoie un transfert Jèko du
+**montant net** (montant demandé moins frais) vers le numéro saisi.
+
+### États (`driver_withdrawals.status`)
+
+| `status` | Sens | Suite |
+|---|---|---|
+| `REQUESTED` | demandé, solde débité, en attente d'un super-admin | **Valider**, **Refuser** (dashboard) ou annulation par le chauffeur |
+| `APPROVED` | validé, transfert à envoyer (`next_attempt_at` = prochain essai) | `payments:reconcile` l'envoie ; essais à +5, +15, +30, +60 min |
+| `PROCESSING` | transfert accepté par Jèko, en attente de confirmation | relu chaque minute, ou webhook |
+| `SUCCESSFUL` | envoyé ; le chauffeur est notifié | final |
+| `FAILED` | 5 essais en échec, solde **toujours débité** | **action manuelle requise** (ci-dessous) |
+| `REJECTED` | refusé par un super-admin (motif obligatoire) | solde re-crédité, chauffeur notifié |
+| `CANCELLED` | annulé par le chauffeur (seulement en `REQUESTED`) | solde re-crédité |
+
+Un chauffeur n'a qu'**un retrait en cours** à la fois (`REQUESTED`, `APPROVED`, `PROCESSING`, `FAILED`). Le
+re-crédit d'un `REJECTED` / `CANCELLED` n'a lieu qu'**une fois** (`balance_released_at`) ; `payments:reconcile` le
+rattrape si le dashboard n'a fait que changer le statut. Si aucun opérateur n'est disponible au moment de l'envoi,
+le retrait est reporté de 5 min sans consommer d'essai.
+
+Les actions du dashboard (**Valider**, **Refuser** avec motif obligatoire, **Relancer** un `FAILED`) sont réservées
+au rôle `super-admin`.
+
+### Frais : settings à renseigner
+
+Les frais ne sont pas dans le code : à remplir **depuis le contrat Jèko** avant la mise en service (sans eux, les
+frais sont de 0 F, donc le chauffeur reçoit le montant entier, aux frais d'OUEGO).
+
+| Setting | Sens |
+|---|---|
+| `WITHDRAWAL_FEE_PERCENT` | pourcentage général, ex. `1.5` |
+| `WITHDRAWAL_FEE_PERCENT_<MOYEN>` | pourcentage propre à un moyen, prioritaire (`WITHDRAWAL_FEE_PERCENT_WAVE`, `…_ORANGE`, `…_MTN`, `…_MOOV`, `…_DJAMO`) |
+| `WITHDRAWAL_FEE_FIXED` | frais fixe en F, ajouté au pourcentage |
+
+Frais = pourcentage arrondi à l'entier **supérieur** + fixe, plafonné au montant. Le montant net doit être d'au
+moins **100 F**, sinon la demande est refusée. Les frais sont figés à la demande (un changement de setting n'affecte
+pas les retraits déjà demandés) ; le cache des settings les applique en 5 minutes au plus.
+
+```sql
+INSERT INTO settings (name, value, created_at, updated_at)
+VALUES ('WITHDRAWAL_FEE_PERCENT', '1.5', now(), now()), ('WITHDRAWAL_FEE_FIXED', '0', now(), now());
+```
+
+### Avant le déploiement : anciens retraits
+
+L'ancien système créait des retraits (transaction `withdrawal` `CREATED`, facture et paiement `INITIATED`) sans
+débiter le solde ; leur webhook est supprimé, ils ne pourraient plus aboutir. Les compter :
+
+```bash
+php artisan withdrawals:cancel-legacy --dry-run   # affiche le nombre, ne modifie rien
+```
+
+Puis, au déploiement, une fois :
+
+```bash
+php artisan withdrawals:cancel-legacy
+```
+
+Chaque transaction passe `FAILED`, son paiement `CANCELLED`, et le chauffeur reçoit la notification « Retrait
+annulé » (« … suite à une mise à jour. Vous pouvez en faire une nouvelle depuis l'application »). Aucun solde ne
+bouge. La commande est rejouable sans effet.
+
+### Procédure pour un retrait `FAILED`
+
+Le log `critical` « Retrait en échec » donne `withdrawal_id`, `driver_id`, `net_amount`, `reference` et `error`
+(aussi dans `last_error`).
+
+1. Lire `last_error` : solde du magasin insuffisant, numéro invalide, moyen refusé…
+2. Vérifier dans le Dashboard Jèko qu'**aucun transfert** `WD-…` (toutes séquences) n'est parti pour ce retrait,
+   pour ne pas payer deux fois. Si un transfert existe, le webhook le rattache et le retrait repasse `PROCESSING`.
+3. Corriger la cause, puis dans le dashboard : **Relancer** (nouveaux essais) ou **Refuser** avec un motif
+   (le solde est re-crédité et le chauffeur notifié).
+
+Un retrait resté `PROCESSING` plus de 24 h déclenche une fois le log `critical` « Retrait bloqué en cours de
+transfert » (et `last_error` le signale) : retrouver le transfert dans le Dashboard Jèko par sa référence.
+
+### Solde du magasin Jèko
+
+Le magasin `JEKO_STORE_ID` paie **à la fois** les remboursements (§6) et les retraits chauffeur, et supporte les
+frais de transfert. Un solde insuffisant fait échouer les deux : surveiller le solde et l'alimenter avant que des
+retraits ne passent `FAILED`.
