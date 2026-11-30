@@ -9,6 +9,7 @@ use App\Payments\Data\GatewayCheckout;
 use App\Payments\Data\GatewayPaymentStatus;
 use App\Payments\Data\GatewayRefundResult;
 use App\Payments\Data\GatewayWebhookEvent;
+use App\Payments\Data\TransferRequest;
 use App\Payments\Exceptions\GatewayException;
 use App\Payments\Exceptions\InvalidWebhookSignature;
 use Illuminate\Http\Request;
@@ -46,6 +47,16 @@ class FakePaymentGateway implements PaymentGateway
 
     /** Références de transfert envoyées à chaque appel de refund(). */
     public array $refundReferences = [];
+
+    /** @var list<TransferRequest> Transferts reçus par transfer(). */
+    public array $transferRequests = [];
+
+    public ?GatewayRefundResult $nextTransfer = null;
+
+    public ?GatewayRefundResult $nextTransferStatus = null;
+
+    /** transfer() lève une GatewayException (réponse ambiguë : réseau, 5xx). */
+    public bool $failTransfer = false;
 
     /** Installe le faux opérateur sous le code "fake" et le rend actif. */
     public static function install(bool $activate = true): self
@@ -152,5 +163,20 @@ class FakePaymentGateway implements PaymentGateway
         $this->refundStatusCalls++;
 
         return $this->nextRefundStatus ?? new GatewayRefundResult(PaymentRefund::PROCESSING, $refund->provider_refund_id);
+    }
+
+    public function transfer(TransferRequest $request): GatewayRefundResult
+    {
+        $this->transferRequests[] = $request;
+        if ($this->failTransfer) {
+            throw new GatewayException('fake: transfert sans réponse');
+        }
+
+        return $this->nextTransfer ?? new GatewayRefundResult(PaymentRefund::PROCESSING, 'fake-transfer-'.$request->reference);
+    }
+
+    public function fetchTransferStatus(string $providerTransferId): GatewayRefundResult
+    {
+        return $this->nextTransferStatus ?? new GatewayRefundResult(PaymentRefund::PROCESSING, $providerTransferId);
     }
 }

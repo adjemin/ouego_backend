@@ -65,11 +65,6 @@ Route::prefix('v1/')->group(function () {
     // Webhook signé d'un opérateur de paiement (Jèko : /payments/webhook/jeko)
     Route::post('payments/webhook/{provider}', [App\Http\Controllers\API\PaymentWebhookController::class, 'handle'])->name('payments.webhook.provider');
 
-    // Ancien webhook générique : confirme uniquement les retraits chauffeur
-    Route::post('payments/webhook', [App\Http\Controllers\API\PaymentAPIController::class, 'webhook']);
-
-    Route::get('payments/webhook', [App\Http\Controllers\API\PaymentAPIController::class, 'webhook']);
-
 
     //Confirmer une course (client)
     Route::put('orders/{id}/confirm', [App\Http\Controllers\API\OrderAPIController::class, 'confirm'])->middleware("auth.customer:api-customers");
@@ -162,6 +157,9 @@ Route::prefix('v1/')->group(function () {
 
     Route::post('drivers/transactions/balance/deposit', [App\Http\Controllers\API\DriverAPIController::class, 'depositBalance'])->middleware("auth.driver:api-drivers");
     Route::post('drivers/transactions/balance/withdraw', [App\Http\Controllers\API\DriverAPIController::class, 'withdrawBalance'])->middleware("auth.driver:api-drivers");
+    Route::get('drivers/withdrawals/quote', [App\Http\Controllers\API\DriverWithdrawalAPIController::class, 'quote'])->middleware("auth.driver:api-drivers");
+    Route::get('drivers/withdrawals', [App\Http\Controllers\API\DriverWithdrawalAPIController::class, 'index'])->middleware("auth.driver:api-drivers");
+    Route::put('drivers/withdrawals/{id}/cancel', [App\Http\Controllers\API\DriverWithdrawalAPIController::class, 'cancel'])->middleware("auth.driver:api-drivers");
     Route::get('drivers/earnings/daily', [App\Http\Controllers\API\DriverAPIController::class, 'getDailyEarnings'])->middleware("auth.driver:api-drivers");
     Route::put('drivers/zone-base/update', [App\Http\Controllers\API\DriverAPIController::class, 'updateZoneBase'])->middleware("auth.driver:api-drivers");
     Route::get('drivers/order-invitations/pending', [App\Http\Controllers\API\DriverAPIController::class, 'getPendingOrderInvitations'])->middleware("auth.driver:api-drivers");

@@ -162,11 +162,27 @@ class Driver extends Authenticatable  implements JWTSubject
         }
     }
 
+    /**
+     * Modifie le solde en une seule requête SQL (current_balance = current_balance + delta) : une instance
+     * périmée en mémoire ne peut pas écraser un débit/crédit concurrent. old_balance reçoit la valeur d'avant.
+     */
+    private function applyBalanceDelta($delta): void
+    {
+        static::withTrashed()->whereKey($this->getKey())->update([
+            // Solde NULL (colonne nullable) traité comme 0 : sinon NULL + Δ reste NULL et le montant est perdu
+            'old_balance' => DB::raw('COALESCE(current_balance, 0)'),
+            'current_balance' => DB::raw('COALESCE(current_balance, 0) + '.((float) $delta)),
+        ]);
+
+        $fresh = static::withTrashed()->whereKey($this->getKey())->first(['current_balance', 'old_balance']);
+        $this->current_balance = $fresh->current_balance;
+        $this->old_balance = $fresh->old_balance;
+        $this->syncOriginalAttributes(['current_balance', 'old_balance']);
+    }
+
     //Credit
     public function creditBalance($amount, $orderId=null){
-        $this->old_balance = $this->current_balance;
-        $this->current_balance = $this->current_balance + $amount;
-        $this->save();
+        $this->applyBalanceDelta($amount);
 
         //Create Transaction
         Transaction::create([
@@ -183,11 +199,7 @@ class Driver extends Authenticatable  implements JWTSubject
 
 
     public function debitBalance($amount, $orderId=null){
-        
-        $this->old_balance = $this->current_balance;
-        $this->current_balance = ($this->current_balance - $amount);
-        $this->save();
-
+        $this->applyBalanceDelta(-$amount);
 
         //Create Transaction
         Transaction::create([

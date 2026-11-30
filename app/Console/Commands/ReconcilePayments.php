@@ -7,10 +7,13 @@ use App\Models\CustomerNotification;
 use App\Models\Invoice;
 use App\Models\Order;
 use App\Jobs\ProcessRefund;
+use App\Jobs\ProcessWithdrawal;
+use App\Models\DriverWithdrawal;
 use App\Models\Payment;
 use App\Models\PaymentRefund;
 use App\Models\Setting;
 use App\Payments\PaymentService;
+use App\Payments\WithdrawalService;
 use Illuminate\Console\Command;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
@@ -22,7 +25,8 @@ use Illuminate\Support\Facades\Log;
  *  2. annule les commandes en ligne jamais payées après ONLINE_ORDER_PAYMENT_TIMEOUT_MINUTES ;
  *  3. rembourse les commandes en ligne annulées hors API (dashboard, base) dont le paiement a réussi ;
  *  4. relit les remboursements en cours de transfert et relance ceux dont l'essai suivant est dû ;
- *  alerte enfin sur les remboursements bloqués en cours de transfert depuis plus de 24 h.
+ *  5. envoie les retraits chauffeur validés (APPROVED) dus et relit ceux en cours de transfert ;
+ *  alerte enfin sur les remboursements et retraits bloqués en cours de transfert depuis plus de 24 h.
  */
 class ReconcilePayments extends Command
 {
@@ -39,13 +43,16 @@ class ReconcilePayments extends Command
     /** Marque posée dans last_error d'un remboursement bloqué, pour n'alerter qu'une fois. */
     public const STUCK_REFUND_MARK = 'Bloqué en cours de transfert depuis plus de 24 h (alerte envoyée)';
 
-    public function handle(PaymentService $payments): int
+    public function handle(PaymentService $payments, WithdrawalService $withdrawals): int
     {
         $this->refreshPendingPayments($payments);
         $this->refreshExpiredPayments($payments);
         $this->cancelUnpaidOnlineOrders();
         $this->refundCancelledPaidOrders($payments);
         $this->processRefunds($payments);
+        $this->releaseClosedWithdrawals($withdrawals);
+        $this->notifyApprovedWithdrawals($withdrawals);
+        $this->processWithdrawals($withdrawals);
 
         return self::SUCCESS;
     }
@@ -200,6 +207,84 @@ class ReconcilePayments extends Command
             ->limit(self::REFUND_BATCH)
             ->pluck('id')
             ->each(fn (int $id) => ProcessRefund::dispatch($id));
+    }
+
+    /** Retraits rejetés (dashboard) ou annulés dont le solde n'a pas encore été re-crédité. */
+    private function releaseClosedWithdrawals(WithdrawalService $withdrawals): void
+    {
+        DriverWithdrawal::whereIn('status', [DriverWithdrawal::REJECTED, DriverWithdrawal::CANCELLED])
+            ->whereNull('balance_released_at')
+            ->orderBy('id')
+            ->limit(self::REFUND_BATCH)
+            ->get()
+            ->each(function (DriverWithdrawal $withdrawal) use ($withdrawals) {
+                try {
+                    $withdrawals->releaseClosed($withdrawal);
+                } catch (\Throwable $e) {
+                    Log::error('payments:reconcile : re-crédit de retrait impossible', ['withdrawal_id' => $withdrawal->id, 'error' => $e->getMessage()]);
+                }
+            });
+    }
+
+    /** Retraits validés par l'admin dont le chauffeur n'a pas encore été prévenu. */
+    private function notifyApprovedWithdrawals(WithdrawalService $withdrawals): void
+    {
+        DriverWithdrawal::where('status', '<>', DriverWithdrawal::REQUESTED)
+            ->whereNotIn('status', [DriverWithdrawal::REJECTED, DriverWithdrawal::CANCELLED])
+            ->whereNotNull('reviewed_at')
+            ->whereNull('approved_notified_at')
+            ->orderBy('id')
+            ->limit(self::REFUND_BATCH)
+            ->get()
+            ->each(function (DriverWithdrawal $withdrawal) use ($withdrawals) {
+                try {
+                    $withdrawals->notifyApproved($withdrawal);
+                } catch (\Throwable $e) {
+                    Log::error('payments:reconcile : notification de validation impossible', ['withdrawal_id' => $withdrawal->id, 'error' => $e->getMessage()]);
+                }
+            });
+    }
+
+    private function processWithdrawals(WithdrawalService $withdrawals): void
+    {
+        DriverWithdrawal::where('status', DriverWithdrawal::PROCESSING)
+            ->whereNotNull('provider_transfer_id')
+            ->where('updated_at', '<=', now()->subMinute())
+            ->orderBy('updated_at')
+            ->limit(self::REFUND_BATCH)
+            ->get()
+            ->each(function (DriverWithdrawal $withdrawal) use ($withdrawals) {
+                try {
+                    $withdrawals->refresh($withdrawal);
+                } catch (\Throwable $e) {
+                    Log::warning('payments:reconcile : transfert de retrait illisible', ['withdrawal_id' => $withdrawal->id, 'error' => $e->getMessage()]);
+                }
+            });
+
+        // 409 sans webhook, ou statut de transfert illisible : le chauffeur attend son argent, il faut le savoir
+        DriverWithdrawal::where('status', DriverWithdrawal::PROCESSING)
+            ->where('updated_at', '<=', now()->subDay())
+            ->where(fn (Builder $q) => $q->whereNull('last_error')->orWhere('last_error', 'not like', '%'.self::STUCK_REFUND_MARK.'%'))
+            ->limit(self::REFUND_BATCH)
+            ->get()
+            ->each(function (DriverWithdrawal $withdrawal) {
+                Log::critical('Retrait bloqué en cours de transfert', [
+                    'withdrawal_id' => $withdrawal->id,
+                    'driver_id' => $withdrawal->driver_id,
+                    'net_amount' => $withdrawal->net_amount,
+                    'provider_transfer_id' => $withdrawal->provider_transfer_id,
+                    'reference' => $withdrawal->providerReference(),
+                ]);
+                // La vraie erreur reste lisible : la marque (alerte faite une fois) est ajoutée, pas substituée
+                $withdrawal->update(['last_error' => trim(($withdrawal->last_error ?? '').' | '.self::STUCK_REFUND_MARK, ' |')]);
+            });
+
+        DriverWithdrawal::where('status', DriverWithdrawal::APPROVED)
+            ->where(fn (Builder $q) => $q->whereNull('next_attempt_at')->orWhere('next_attempt_at', '<=', now()))
+            ->orderBy('id')
+            ->limit(self::REFUND_BATCH)
+            ->pluck('id')
+            ->each(fn (int $id) => ProcessWithdrawal::dispatch($id));
     }
 
     private function cancel(Order $order): void

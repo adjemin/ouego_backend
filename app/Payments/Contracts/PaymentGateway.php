@@ -8,6 +8,7 @@ use App\Payments\Data\GatewayCheckout;
 use App\Payments\Data\GatewayPaymentStatus;
 use App\Payments\Data\GatewayRefundResult;
 use App\Payments\Data\GatewayWebhookEvent;
+use App\Payments\Data\TransferRequest;
 use Illuminate\Http\Request;
 
 /**
@@ -40,4 +41,10 @@ interface PaymentGateway
 
     /** @throws \App\Payments\Exceptions\GatewayException */
     public function fetchRefundStatus(PaymentRefund $refund): GatewayRefundResult;
+
+    /** Transfert Mobile Money sortant générique (remboursement, retrait). @throws \App\Payments\Exceptions\GatewayException */
+    public function transfer(TransferRequest $request): GatewayRefundResult;
+
+    /** @throws \App\Payments\Exceptions\GatewayException */
+    public function fetchTransferStatus(string $providerTransferId): GatewayRefundResult;
 }

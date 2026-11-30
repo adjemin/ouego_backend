@@ -6,6 +6,7 @@ use App\Models\Payment;
 use App\Models\PaymentRefund;
 use App\Payments\Data\GatewayPaymentStatus;
 use App\Payments\Data\GatewayWebhookEvent;
+use App\Payments\Data\TransferRequest;
 use App\Payments\Exceptions\GatewayException;
 use App\Payments\Exceptions\InvalidWebhookSignature;
 use App\Payments\Gateways\JekoGateway;
@@ -333,6 +334,83 @@ class JekoGatewayTest extends TestCase
         $this->assertSame(PaymentRefund::PROCESSING, $this->gateway()->fetchRefundStatus($refund)->status);
         $this->assertSame(PaymentRefund::SUCCESSFUL, $this->gateway()->fetchRefundStatus($refund)->status);
         $this->assertSame(PaymentRefund::FAILED, $this->gateway()->fetchRefundStatus($refund)->status);
+    }
+
+    private function transferRequest(): TransferRequest
+    {
+        return new TransferRequest('0700000001', 'orange', 4900, 'WD-X-1', 'Retrait OUEGO WD-X');
+    }
+
+    /** @test */
+    public function transfer_creates_a_contact_then_a_transfer()
+    {
+        Http::fake([
+            'api.jeko.africa/partner_api/contacts' => Http::response(['id' => 'c1']),
+            'api.jeko.africa/partner_api/transfers' => Http::response(['id' => 't1', 'status' => 'pending']),
+        ]);
+
+        $result = $this->gateway()->transfer($this->transferRequest());
+
+        $this->assertSame(PaymentRefund::PROCESSING, $result->status);
+        $this->assertSame('t1', $result->providerRefundId);
+        Http::assertSentInOrder([
+            fn (HttpRequest $request) => str_ends_with($request->url(), '/partner_api/contacts')
+                && $request['paymentMethod'] === 'orange_money'
+                && $request['identifier'] === ['number' => '+2250700000001'],
+            fn (HttpRequest $request) => str_ends_with($request->url(), '/partner_api/transfers')
+                && $request['amountCents'] === 490000
+                && $request['reference'] === 'WD-X-1'
+                && $request['contactId'] === 'c1',
+        ]);
+    }
+
+    /** @test */
+    public function transfer_409_is_processing_without_id()
+    {
+        Http::fake([
+            'api.jeko.africa/partner_api/contacts' => Http::response(['id' => 'c1']),
+            'api.jeko.africa/partner_api/transfers' => Http::response(['message' => 'Conflict'], 409),
+        ]);
+
+        $result = $this->gateway()->transfer($this->transferRequest());
+
+        $this->assertSame(PaymentRefund::PROCESSING, $result->status);
+        $this->assertNull($result->providerRefundId);
+    }
+
+    /** @test */
+    public function transfer_4xx_is_failed_with_error()
+    {
+        Http::fake([
+            'api.jeko.africa/partner_api/contacts' => Http::response(['id' => 'c1']),
+            'api.jeko.africa/partner_api/transfers' => Http::response(['message' => 'Solde insuffisant'], 400),
+        ]);
+
+        $result = $this->gateway()->transfer($this->transferRequest());
+
+        $this->assertSame(PaymentRefund::FAILED, $result->status);
+        $this->assertStringContainsString('Solde insuffisant', $result->error);
+    }
+
+    /** @test */
+    public function transfer_5xx_throws_gateway_exception()
+    {
+        Http::fake([
+            'api.jeko.africa/partner_api/contacts' => Http::response(['id' => 'c1']),
+            'api.jeko.africa/partner_api/transfers' => Http::response('oops', 502),
+        ]);
+
+        $this->expectException(GatewayException::class);
+
+        $this->gateway()->transfer($this->transferRequest());
+    }
+
+    /** @test */
+    public function fetch_transfer_status_maps_success()
+    {
+        Http::fake(['api.jeko.africa/partner_api/transfers/t1' => Http::response(['status' => 'success', 'id' => 't1'])]);
+
+        $this->assertSame(PaymentRefund::SUCCESSFUL, $this->gateway()->fetchTransferStatus('t1')->status);
     }
 
     private function webhookRequest(string $body, ?string $signature): Request
