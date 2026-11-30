@@ -514,6 +514,11 @@ Au tap, selon le `type` :
 
 Jèko n'a **pas de sandbox** : les tests se font avec de vrais petits montants (recharge de 100 F, petite commande).
 
+Sur l'environnement de test, le serveur peut être en **mode test** (`PAYMENT_TEST_AMOUNT`) : chaque paiement est
+alors encaissé pour un petit montant fixe (ex. 100 F), quel que soit le total de la commande. Rien ne change côté
+app : la page Jèko affiche simplement ce montant. Le `amount` du `Payment` renvoyé est le montant réellement
+demandé ; afficher le total de la commande à partir de la facture, pas du paiement.
+
 Checklist app :
 
 - [ ] Liste des moyens issue de `payments/methods` ; 503 → paiement en ligne masqué

@@ -29,6 +29,7 @@ n'est pas payée.
 | `JEKO_CONTACT_METHOD_ORANGE` | `orange_money` par défaut ; mettre `orange` si Jèko refuse les remboursements Orange |
 | `APP_PAYMENT_RETURN_DEEPLINK_CUSTOMER` | lien de retour vers l'app client, ex. `ouego://payment` |
 | `APP_PAYMENT_RETURN_DEEPLINK_DRIVER` | lien de retour vers l'app chauffeur |
+| `PAYMENT_TEST_AMOUNT` | **environnement de test uniquement** : montant fixe (ex. `100`) encaissé à la place du total, voir §5 |
 
 Un opérateur dont une clé manque est considéré comme **non configuré** : `GET /api/v1/payments/methods` et les
 paiements répondent 503 « Le paiement en ligne est momentanément indisponible ».
@@ -105,7 +106,21 @@ webhook, rattachés par leur référence (`WD-…-n`, `RF-…-n`).
 
 ## 5. Premier test en production
 
-Jèko n'a pas de sandbox. Tester avec de vrais petits montants, idéalement sur un **magasin Jèko dédié** :
+Jèko n'a pas de sandbox. Tester avec de vrais petits montants, idéalement sur un **magasin Jèko dédié**.
+
+**Mode test `PAYMENT_TEST_AMOUNT`** : sur un environnement de test (ex. `api-test`), définir
+`PAYMENT_TEST_AMOUNT=100` sur les services **api**, **worker** et **cron**. Chaque paiement en ligne (commande ou
+recharge) est alors encaissé chez l'opérateur pour ce montant, quel que soit le total de la facture, y compris
+au-delà du plafond de 2 000 000 F. Le reste du parcours est inchangé (page de paiement, webhook, facture `PAID`,
+recherche de chauffeur). Chaque paiement concerné est journalisé (« Paiement en mode test : montant remplacé »).
+
+- Ignoré si `APP_ENV=production` (log critique « PAYMENT_TEST_AMOUNT défini en production : ignoré »).
+- Une facture à 0 F reste sans paiement.
+- La facture passe `PAID` pour 100 F encaissés ; un remboursement rend ce qui a été payé (100 F).
+- **Recharge chauffeur** : le portefeuille est crédité du montant **demandé**, pas des 100 F payés. Ne pas
+  activer ce mode sur un environnement dont les soldes servent à de vrais retraits.
+
+Étapes :
 
 1. Recharger un portefeuille chauffeur de test de **100 F** par Wave : le solde doit être crédité dans la minute.
 2. Vérifier dans `payments` : `status = SUCCESSFUL`, `amount = 100`, `payment_gateway_buyer_reference` rempli.

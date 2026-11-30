@@ -10,6 +10,9 @@ return [
 
     // Tentatives d'un remboursement avant de le marquer en échec et d'alerter
     'refund_max_attempts' => 5,
+    // Mode test : si défini, chaque paiement en ligne est encaissé pour ce montant (XOF) au lieu du total de
+    // la facture. Ignoré quand APP_ENV=production. À ne définir que sur un environnement de test.
+    'test_amount' => env('PAYMENT_TEST_AMOUNT'),
 
     // Liens de retour vers les apps après la page de paiement de l'opérateur
     'return_deeplinks' => [

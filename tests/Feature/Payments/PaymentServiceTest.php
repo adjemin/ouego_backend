@@ -92,6 +92,48 @@ class PaymentServiceTest extends TestCase
     }
 
     /** @test */
+    public function the_test_amount_replaces_the_invoice_total_outside_production()
+    {
+        config(['payments.test_amount' => 100]);
+
+        $payment = $this->service()->start($this->depositInvoice(5000), $this->driver->id, 'wave', 'drivers');
+
+        $this->assertEquals(100, $payment->amount);
+    }
+
+    /** @test */
+    public function the_test_amount_also_lifts_the_operator_ceiling()
+    {
+        config(['payments.test_amount' => 100]);
+
+        $payment = $this->service()->start($this->depositInvoice($this->gateway->maxAmount() + 1), $this->driver->id, 'wave', 'drivers');
+
+        $this->assertEquals(100, $payment->amount);
+    }
+
+    /** @test */
+    public function the_test_amount_is_ignored_in_production()
+    {
+        config(['payments.test_amount' => 100]);
+        $this->app['env'] = 'production';
+
+        $payment = $this->service()->start($this->depositInvoice(5000), $this->driver->id, 'wave', 'drivers');
+
+        $this->assertEquals(5000, $payment->amount);
+    }
+
+    /** @test */
+    public function the_test_amount_does_not_apply_to_a_free_invoice()
+    {
+        config(['payments.test_amount' => 100]);
+
+        $payment = $this->service()->start($this->depositInvoice(0), $this->driver->id, 'wave', 'drivers');
+
+        $this->assertEquals(0, $payment->amount);
+        $this->assertSame(0, $this->gateway->createCalls);
+    }
+
+    /** @test */
     public function an_expired_pending_payment_is_marked_expired()
     {
         $payment = $this->service()->start($this->depositInvoice(5000), $this->driver->id, 'wave', 'drivers');

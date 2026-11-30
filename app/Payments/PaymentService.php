@@ -61,6 +61,8 @@ class PaymentService
             return $this->payWithoutProvider($invoice, $userId, $method);
         }
 
+        $amount = $this->applyTestAmount($amount, $invoice);
+
         $gateway = $this->gateways->active();
 
         if ($amount > $gateway->maxAmount()) {
@@ -137,6 +139,32 @@ class PaymentService
         }
 
         return $payment->fresh();
+    }
+
+    /**
+     * Mode test (PAYMENT_TEST_AMOUNT) : remplace le montant par un petit montant fixe pour tester avec de
+     * vrais paiements sans payer le total. Jamais en production, même si la variable y est définie.
+     */
+    private function applyTestAmount(int $amount, Invoice $invoice): int
+    {
+        $testAmount = (int) config('payments.test_amount');
+        if ($testAmount <= 0) {
+            return $amount;
+        }
+
+        if (app()->environment('production')) {
+            Log::critical('PAYMENT_TEST_AMOUNT défini en production : ignoré', ['invoice_id' => $invoice->id]);
+
+            return $amount;
+        }
+
+        Log::warning('Paiement en mode test : montant remplacé', [
+            'invoice_id' => $invoice->id,
+            'invoice_amount' => $amount,
+            'test_amount' => $testAmount,
+        ]);
+
+        return $testAmount;
     }
 
     /**
