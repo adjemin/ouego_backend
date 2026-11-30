@@ -107,8 +107,28 @@ class DriverWithdrawalRequestTest extends TestCase
     {
         $this->setting('WITHDRAWAL_FEE_FIXED', '10');
 
-        $this->withdraw($this->valid(['amount' => 100]))->assertStatus(400);
+        $this->withdraw($this->valid(['amount' => 100]))
+            ->assertStatus(400)
+            ->assertJsonPath('message', 'Montant trop faible après frais');
         $this->assertSame(0, DriverWithdrawal::count());
+    }
+
+    /** @test */
+    public function a_driver_id_in_the_payload_is_ignored()
+    {
+        $victim = Driver::factory()->create(['current_balance' => 100000, 'old_balance' => 100000]);
+
+        $this->withdraw($this->valid(['driver_id' => $victim->id, 'amount' => 50000]))
+            ->assertStatus(400)
+            ->assertJsonPath('message', 'Solde insuffisant');
+        $this->app['auth']->forgetGuards();
+
+        $this->withdraw($this->valid(['driver_id' => $victim->id, 'amount' => 4000]))
+            ->assertOk()
+            ->assertJsonPath('data.driver_id', $this->driver->id);
+
+        $this->assertEquals(6000, $this->driver->fresh()->current_balance);
+        $this->assertEquals(100000, $victim->fresh()->current_balance);
     }
 
     /** @test */

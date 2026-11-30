@@ -43,7 +43,7 @@ class WithdrawalService
 
         $quote = WithdrawalFees::quote($amount, $method);
         if ($quote['net_amount'] < self::MIN_NET) {
-            throw new PaymentRefused('Montant trop faible : le montant net doit être d\'au moins '.self::MIN_NET.' FCFA');
+            throw new PaymentRefused('Montant trop faible après frais');
         }
 
         return DB::transaction(function () use ($driver, $amount, $method, $normalized, $gateway, $quote) {
