@@ -9,6 +9,7 @@ use App\Payments\Data\GatewayCheckout;
 use App\Payments\Data\GatewayPaymentStatus;
 use App\Payments\Data\GatewayRefundResult;
 use App\Payments\Data\GatewayWebhookEvent;
+use App\Payments\Data\TransferRequest;
 use App\Payments\Exceptions\GatewayException;
 use App\Payments\Exceptions\InvalidWebhookSignature;
 use Illuminate\Http\Client\ConnectionException;
@@ -136,8 +137,33 @@ class JekoGateway implements PaymentGateway
         );
     }
 
+    /** Remboursement = transfert Mobile Money vers le payeur (voir transfer()). */
+    public function refund(PaymentRefund $refund, Payment $payment): GatewayRefundResult
+    {
+        if (empty($refund->recipient_phone)) {
+            return new GatewayRefundResult(PaymentRefund::FAILED, null, 'Numéro du payeur inconnu');
+        }
+
+        return $this->transfer(new TransferRequest(
+            $refund->recipient_phone,
+            (string) ($refund->recipient_method ?: $payment->payment_method_code),
+            (int) $refund->amount,
+            $refund->providerReference(),
+            'Remboursement OUEGO '.$payment->payment_reference,
+        ));
+    }
+
+    public function fetchRefundStatus(PaymentRefund $refund): GatewayRefundResult
+    {
+        if (empty($refund->provider_refund_id)) {
+            throw new GatewayException("Jèko : remboursement {$refund->id} sans id de transfert");
+        }
+
+        return $this->fetchTransferStatus($refund->provider_refund_id);
+    }
+
     /**
-     * Remboursement = transfert Mobile Money vers le payeur : création d'un contact, puis transfert.
+     * Transfert Mobile Money sortant : création d'un contact, puis transfert.
      * Doc : https://developer.jeko.africa/docs/transfers/integration et /docs/transfers/beneficiary
      *
      *  - 2xx : transfert accepté (pending ou déjà success) ;
@@ -146,18 +172,14 @@ class JekoGateway implements PaymentGateway
      *  - autre 4xx : refus définitif, renvoyé en FAILED (le prochain essai prendra une nouvelle référence) ;
      *  - réseau / 5xx / 429 : issue inconnue, GatewayException (le prochain essai garde la même référence).
      */
-    public function refund(PaymentRefund $refund, Payment $payment): GatewayRefundResult
+    public function transfer(TransferRequest $request): GatewayRefundResult
     {
-        if (empty($refund->recipient_phone)) {
-            return new GatewayRefundResult(PaymentRefund::FAILED, null, 'Numéro du payeur inconnu');
-        }
-
-        $method = (string) ($refund->recipient_method ?: $payment->payment_method_code);
+        $method = $request->method;
         $contact = $this->send(fn (PendingRequest $http) => $http->post('/partner_api/contacts', [
-            'name' => 'Remboursement '.$refund->reference,
+            'name' => 'OUEGO '.$request->reference,
             'paymentMethod' => $this->config("contact_methods.{$method}") ?? $method,
-            'identifier' => ['number' => self::internationalNumber($refund->recipient_phone)],
-        ]), 'création du contact de remboursement');
+            'identifier' => ['number' => self::internationalNumber($request->recipientPhone)],
+        ]), 'création du contact de transfert');
 
         $contactId = $contact->json('id');
         if (empty($contactId)) {
@@ -168,13 +190,13 @@ class JekoGateway implements PaymentGateway
             $response = $this->http()->post('/partner_api/transfers', [
                 'storeId' => $this->config('store_id'),
                 'contactId' => $contactId,
-                'amountCents' => (int) $refund->amount * 100,
+                'amountCents' => $request->amount * 100,
                 'currency' => 'XOF',
-                'description' => 'Remboursement OUEGO '.$payment->payment_reference,
-                'reference' => $refund->providerReference(),
+                'description' => $request->description,
+                'reference' => $request->reference,
             ]);
         } catch (ConnectionException $e) {
-            throw new GatewayException('Jèko : transfert de remboursement sans réponse : '.$e->getMessage(), 0, $e);
+            throw new GatewayException('Jèko : transfert sans réponse : '.$e->getMessage(), 0, $e);
         }
 
         if ($response->status() === 409) {
@@ -188,20 +210,16 @@ class JekoGateway implements PaymentGateway
             );
         }
         if (! $response->successful()) {
-            throw new GatewayException("Jèko : transfert de remboursement refusé (HTTP {$response->status()}) : ".$response->body());
+            throw new GatewayException("Jèko : transfert refusé (HTTP {$response->status()}) : ".$response->body());
         }
 
         return $this->transferResult($response);
     }
 
-    public function fetchRefundStatus(PaymentRefund $refund): GatewayRefundResult
+    public function fetchTransferStatus(string $providerTransferId): GatewayRefundResult
     {
-        if (empty($refund->provider_refund_id)) {
-            throw new GatewayException("Jèko : remboursement {$refund->id} sans id de transfert");
-        }
-
         return $this->transferResult($this->send(
-            fn (PendingRequest $http) => $http->get('/partner_api/transfers/'.rawurlencode($refund->provider_refund_id)),
+            fn (PendingRequest $http) => $http->get('/partner_api/transfers/'.rawurlencode($providerTransferId)),
             'lecture du transfert'
         ));
     }
