@@ -103,6 +103,45 @@ class DriverWithdrawalRequestTest extends TestCase
     }
 
     /** @test */
+    public function above_the_provider_maximum_is_400()
+    {
+        app(FakePaymentGateway::class)->maxAmount = 4000;
+
+        $this->withdraw($this->valid())
+            ->assertStatus(400)
+            ->assertJsonPath('message', 'Montant trop élevé pour un retrait');
+        $this->assertSame(0, DriverWithdrawal::count());
+    }
+
+    /** @test */
+    public function technical_fields_are_not_sent_to_the_driver_app()
+    {
+        DriverWithdrawal::create([
+            'driver_id' => $this->driver->id, 'amount' => 1000, 'fee_amount' => 10, 'net_amount' => 990,
+            'currency_code' => 'XOF', 'payment_method' => 'wave', 'recipient_phone' => '+2250700000001',
+            'status' => DriverWithdrawal::REJECTED, 'reference' => 'WD-HIDDEN', 'rejection_reason' => 'Numéro douteux',
+            'provider' => 'fake', 'provider_transfer_id' => 'tx1', 'last_error' => 'boom', 'attempts' => 2,
+            'transfer_sequence' => 2, 'reviewed_by' => 1, 'reviewed_at' => now(), 'next_attempt_at' => now(),
+            'approved_notified_at' => now(), 'balance_released_at' => now(),
+        ]);
+
+        $item = $this->actingAs($this->driver, 'api-drivers')
+            ->getJson('/api/v1/drivers/withdrawals')
+            ->assertOk()
+            ->json('data.0');
+
+        foreach (['last_error', 'provider_transfer_id', 'reviewed_by', 'attempts', 'next_attempt_at', 'transfer_sequence',
+            'approved_notified_at', 'balance_released_at', 'provider'] as $hidden) {
+            $this->assertArrayNotHasKey($hidden, $item);
+        }
+        $this->assertSame('Numéro douteux', $item['rejection_reason']);
+        $this->assertSame('REJECTED', $item['status']);
+        $this->assertSame('WD-HIDDEN', $item['reference']);
+        $this->assertSame(990, $item['net_amount']);
+        $this->assertArrayHasKey('reviewed_at', $item);
+    }
+
+    /** @test */
     public function net_below_100_is_400()
     {
         $this->setting('WITHDRAWAL_FEE_FIXED', '10');

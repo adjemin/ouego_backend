@@ -52,7 +52,7 @@ class WithdrawalService
             throw new PaymentRefused('Moyen de paiement non supporté');
         }
         if ($amount > $gateway->maxAmount()) {
-            throw new PaymentRefused('Montant trop élevé pour le paiement en ligne, veuillez payer en espèces');
+            throw new PaymentRefused('Montant trop élevé pour un retrait');
         }
 
         $quote = WithdrawalFees::quote($amount, $method);
@@ -224,12 +224,33 @@ class WithdrawalService
     /**
      * Transfert connu par le webhook mais dont l'id nous manque (réponse perdue, 409 au nouvel essai) :
      * on rattache son id s'il porte la référence du transfert courant. Le statut sera relu par refresh().
+     * Un transfert d'une ancienne référence, ou autre que celui déjà rattaché, ne change rien mais est signalé :
+     * il a pu partir en plus du transfert courant (double paiement possible).
      */
-    public function attachTransfer(DriverWithdrawal $withdrawal, string $transferId, ?string $reference): void
+    public function attachTransfer(DriverWithdrawal $withdrawal, ?string $transferId, ?string $reference): void
     {
         DB::transaction(function () use ($withdrawal, $transferId, $reference) {
             $locked = DriverWithdrawal::whereKey($withdrawal->id)->lockForUpdate()->first();
-            if (! $locked || ! empty($locked->provider_transfer_id) || $reference !== $locked->providerReference()) {
+            if (! $locked) {
+                return;
+            }
+
+            $current = $locked->providerReference();
+            $oldReference = $reference !== null && $reference !== $current;
+            $otherTransfer = ! empty($transferId) && ! empty($locked->provider_transfer_id)
+                && $transferId !== $locked->provider_transfer_id;
+            if ($oldReference || $otherTransfer) {
+                Log::critical('Retrait : transfert d\'une ancienne référence signalé — possible double paiement', [
+                    'withdrawal_id' => $locked->id,
+                    'reference' => $reference,
+                    'transfer_id' => $transferId,
+                    'current_reference' => $current,
+                ]);
+
+                return;
+            }
+
+            if (empty($transferId) || ! empty($locked->provider_transfer_id) || $reference !== $current) {
                 return;
             }
 

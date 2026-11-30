@@ -264,7 +264,7 @@ class ReconcilePayments extends Command
         // 409 sans webhook, ou statut de transfert illisible : le chauffeur attend son argent, il faut le savoir
         DriverWithdrawal::where('status', DriverWithdrawal::PROCESSING)
             ->where('updated_at', '<=', now()->subDay())
-            ->where(fn (Builder $q) => $q->whereNull('last_error')->orWhere('last_error', '<>', self::STUCK_REFUND_MARK))
+            ->where(fn (Builder $q) => $q->whereNull('last_error')->orWhere('last_error', 'not like', '%'.self::STUCK_REFUND_MARK.'%'))
             ->limit(self::REFUND_BATCH)
             ->get()
             ->each(function (DriverWithdrawal $withdrawal) {
@@ -275,7 +275,8 @@ class ReconcilePayments extends Command
                     'provider_transfer_id' => $withdrawal->provider_transfer_id,
                     'reference' => $withdrawal->providerReference(),
                 ]);
-                $withdrawal->update(['last_error' => self::STUCK_REFUND_MARK]);
+                // La vraie erreur reste lisible : la marque (alerte faite une fois) est ajoutée, pas substituée
+                $withdrawal->update(['last_error' => trim(($withdrawal->last_error ?? '').' | '.self::STUCK_REFUND_MARK, ' |')]);
             });
 
         DriverWithdrawal::where('status', DriverWithdrawal::APPROVED)

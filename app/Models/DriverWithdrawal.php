@@ -48,6 +48,19 @@ class DriverWithdrawal extends Model
         'approved_notified_at',
     ];
 
+    /** Champs techniques (suivi opérateur, revue admin) : jamais renvoyés à l'app chauffeur. */
+    protected $hidden = [
+        'last_error',
+        'provider_transfer_id',
+        'reviewed_by',
+        'attempts',
+        'next_attempt_at',
+        'transfer_sequence',
+        'approved_notified_at',
+        'balance_released_at',
+        'provider',
+    ];
+
     protected $casts = [
         'driver_id' => 'integer',
         'transaction_id' => 'integer',

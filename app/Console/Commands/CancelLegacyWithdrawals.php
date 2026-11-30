@@ -10,6 +10,7 @@ use App\Models\Transaction;
 use App\Payments\DriverNotifier;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 
 /**
  * Annule, une fois au déploiement, les retraits chauffeur de l'ancien système (transaction CREATED, facture et
@@ -63,14 +64,23 @@ class CancelLegacyWithdrawals extends Command
 
             $done++;
 
-            if (Driver::whereKey($notify->user_id)->exists()) {
-                DriverNotifier::notify(
-                    (int) $notify->user_id,
-                    'Retrait annulé',
-                    'Votre demande de retrait de '.number_format($notify->amount, 0, ',', ' ').' F a été annulée suite à une mise à jour. Vous pouvez en faire une nouvelle depuis l\'application.',
-                    'transactions',
-                    (int) $notify->id
-                );
+            // Une notification en échec n'arrête pas le lot : la transaction est déjà annulée
+            try {
+                if (Driver::whereKey($notify->user_id)->exists()) {
+                    DriverNotifier::notify(
+                        (int) $notify->user_id,
+                        'Retrait annulé',
+                        'Votre demande de retrait de '.number_format($notify->amount, 0, ',', ' ').' F a été annulée suite à une mise à jour. Vous pouvez en faire une nouvelle depuis l\'application.',
+                        'transactions',
+                        (int) $notify->id
+                    );
+                }
+            } catch (\Throwable $e) {
+                Log::error('withdrawals:cancel-legacy : notification du chauffeur impossible', [
+                    'transaction_id' => $notify->id,
+                    'driver_id' => $notify->user_id,
+                    'error' => $e->getMessage(),
+                ]);
             }
         }
 

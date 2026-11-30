@@ -9,6 +9,7 @@ use App\Models\Invoice;
 use App\Models\Payment;
 use App\Models\Transaction;
 use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\Log;
 use Tests\TestCase;
 
 class CancelLegacyWithdrawalsTest extends TestCase
@@ -78,6 +79,29 @@ class CancelLegacyWithdrawalsTest extends TestCase
 
         $this->assertSame(Transaction::CREATED, $new->fresh()->status);
         $this->assertSame(Transaction::CREATED, $deposit->fresh()->status);
+    }
+
+    /** @test */
+    public function a_failed_notification_is_logged_and_the_batch_continues()
+    {
+        Log::spy();
+        [$first] = $this->legacy(5000);
+        [$second] = $this->legacy(7000);
+        DriverNotification::creating(function (DriverNotification $n) use ($first) {
+            if ((int) $n->data_id === $first->id) {
+                throw new \RuntimeException('push down');
+            }
+        });
+
+        $this->artisan('withdrawals:cancel-legacy')->expectsOutput('2')->assertExitCode(0);
+
+        $this->assertSame(Transaction::FAILED, $first->fresh()->status);
+        $this->assertSame(Transaction::FAILED, $second->fresh()->status);
+        $this->assertSame([$second->id], DriverNotification::pluck('data_id')->map(fn ($id) => (int) $id)->all());
+        Log::shouldHaveReceived('error')
+            ->withArgs(fn ($message, $context) => $message === 'withdrawals:cancel-legacy : notification du chauffeur impossible'
+                && $context['transaction_id'] === $first->id)
+            ->once();
     }
 
     /** @test */

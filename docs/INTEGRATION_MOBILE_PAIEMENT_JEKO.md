@@ -268,7 +268,7 @@ Erreurs :
 | 422 | « Données invalides » | montant < 100 ou champ manquant : bug app |
 | 422 | « Numéro de téléphone invalide » | demander de corriger le numéro |
 | 400 | « Moyen de paiement non supporté » | recharger `payments/methods` |
-| 400 | « Montant trop élevé pour le paiement en ligne, veuillez payer en espèces » | plafond de l'opérateur (2 000 000 F) |
+| 400 | « Montant trop élevé pour un retrait » | plafond de l'opérateur (2 000 000 F) |
 | 400 | « Montant trop faible après frais » | net inférieur à 100 F : proposer un montant plus élevé |
 | 400 | « Vous avez déjà un retrait en cours » | afficher le retrait en cours (liste ci-dessous) |
 | 400 | « Solde insuffisant » | rafraîchir le solde |
@@ -336,7 +336,8 @@ jour l'écran et rafraîchir le solde. Un event n'est pas garanti : relire la li
 | « Retrait envoyé » | transfert abouti : « 9 850 F (10 000 F moins 150 F de frais) ont été envoyés sur votre compte Wave 07 00 00 00 01 » (sans frais : « 10 000 F ont été envoyés … ») |
 | « Retrait refusé » | « Votre retrait de 10 000 F a été refusé : <motif>. Le montant est revenu sur votre solde » |
 
-Au tap, ouvrir le détail du retrait (`data_id`). Une annulation par le chauffeur ne génère pas de notification.
+Au tap, retrouver le retrait dans la liste (`GET drivers/withdrawals`) par son id (`data_id`) — il n'existe pas
+d'endpoint de détail. Une annulation par le chauffeur ne génère pas de notification.
 
 Cas particulier : à la mise en service, les anciens retraits en attente sont annulés et le chauffeur reçoit la
 notification « Retrait annulé » (`type = transactions`) l'invitant à refaire une demande.

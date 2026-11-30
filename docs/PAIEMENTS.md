@@ -231,6 +231,20 @@ INSERT INTO settings (name, value, created_at, updated_at)
 VALUES ('WITHDRAWAL_FEE_PERCENT', '1.5', now(), now()), ('WITHDRAWAL_FEE_FIXED', '0', now(), now());
 ```
 
+### Checklist de déploiement (backend, dashboard, app)
+
+Dans cet ordre :
+
+1. **Backend** : déployer puis `php artisan migrate`.
+2. `php artisan withdrawals:cancel-legacy --dry-run` (compte les anciens retraits), puis
+   `php artisan withdrawals:cancel-legacy` (ci-dessous).
+3. Renseigner les settings `WITHDRAWAL_FEE_*` (§ Frais) : **sans eux, les frais sont de 0 F et OUEGO absorbe les
+   frais Jèko**.
+4. Vérifier qu'au moins un utilisateur du dashboard a le rôle `super-admin` (seul rôle à pouvoir valider, refuser,
+   relancer un retrait et gérer les utilisateurs) et contrôler les rôles des autres comptes.
+5. **Dashboard** `ouego_admin` : déployer.
+6. **App mobile** : publier la version qui envoie `payment_method` et `phone`.
+
 ### Avant le déploiement : anciens retraits
 
 L'ancien système créait des retraits (transaction `withdrawal` `CREATED`, facture et paiement `INITIATED`) sans
@@ -257,7 +271,11 @@ Le log `critical` « Retrait en échec » donne `withdrawal_id`, `driver_id`, `n
 
 1. Lire `last_error` : solde du magasin insuffisant, numéro invalide, moyen refusé…
 2. Vérifier dans le Dashboard Jèko qu'**aucun transfert** `WD-…` (toutes séquences) n'est parti pour ce retrait,
-   pour ne pas payer deux fois. Si un transfert existe, le webhook le rattache et le retrait repasse `PROCESSING`.
+   pour ne pas payer deux fois. Si un transfert de la référence **courante** (`reference-n`, `n` = séquence en
+   cours) existe, le webhook le rattache et le retrait repasse `PROCESSING`. Un webhook portant une **ancienne**
+   séquence (ou un autre id de transfert que celui déjà rattaché) ne change rien mais déclenche le log `critical`
+   « Retrait : transfert d'une ancienne référence signalé — possible double paiement » : vérifier dans le Dashboard
+   Jèko les transferts de toutes les séquences avant toute relance.
 3. Corriger la cause, puis dans le dashboard : **Relancer** (nouveaux essais) ou **Refuser** avec un motif
    (le solde est re-crédité et le chauffeur notifié).
 

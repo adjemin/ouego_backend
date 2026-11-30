@@ -145,10 +145,9 @@ class PaymentWebhookController extends Controller
     private function handleWithdrawalTransfer(DriverWithdrawal $withdrawal, GatewayWebhookEvent $event): JsonResponse
     {
         try {
-            // Transfert créé mais réponse perdue (409 au nouvel essai) : on rattache son id, sous verrou
-            if (empty($withdrawal->provider_transfer_id) && $event->providerPaymentId) {
-                $this->withdrawals->attachTransfer($withdrawal, $event->providerPaymentId, $event->reference);
-            }
+            // Transfert créé mais réponse perdue (409 au nouvel essai) : on rattache son id, sous verrou.
+            // Une ancienne référence ou un autre transfert est seulement signalé (possible double paiement).
+            $this->withdrawals->attachTransfer($withdrawal, $event->providerPaymentId, $event->reference);
 
             $this->withdrawals->refresh($withdrawal);
         } catch (GatewayException $e) {

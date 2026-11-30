@@ -343,9 +343,88 @@ class DriverWithdrawalSendTest extends TestCase
         // Le transfert -1 a été refusé, -2 a répondu 409 : un webhook tardif sur -1 ne doit rien rattacher
         $w = $this->withdrawal(['status' => DriverWithdrawal::PROCESSING, 'transfer_sequence' => 2, 'attempts' => 2]);
 
+        Log::spy();
+
         $this->transferWebhook('tx-old', $w->reference.'-1')->assertOk();
 
         $this->assertNull($w->fresh()->provider_transfer_id);
+        $this->assertSame(DriverWithdrawal::PROCESSING, $w->fresh()->status);
+        // Le transfert -1 a pu partir en plus du -2 : à vérifier chez Jèko
+        Log::shouldHaveReceived('critical')
+            ->withArgs(fn ($message, $context) => $message === 'Retrait : transfert d\'une ancienne référence signalé — possible double paiement'
+                && $context === [
+                    'withdrawal_id' => $w->id,
+                    'reference' => $w->reference.'-1',
+                    'transfer_id' => 'tx-old',
+                    'current_reference' => $w->reference.'-2',
+                ])
+            ->once();
+    }
+
+    /** @test */
+    public function the_transfer_webhook_flags_another_transfer_of_an_attached_withdrawal()
+    {
+        $w = $this->withdrawal(['status' => DriverWithdrawal::PROCESSING, 'provider_transfer_id' => 'tx1', 'attempts' => 1]);
+        Log::spy();
+
+        $this->transferWebhook('tx-other', $w->reference.'-1')->assertOk();
+
+        $this->assertSame('tx1', $w->fresh()->provider_transfer_id);
+        Log::shouldHaveReceived('critical')
+            ->withArgs(fn ($message, $context) => $message === 'Retrait : transfert d\'une ancienne référence signalé — possible double paiement'
+                && $context['transfer_id'] === 'tx-other')
+            ->once();
+    }
+
+    /** @test */
+    public function the_current_transfer_webhook_does_not_flag_anything()
+    {
+        $w = $this->withdrawal(['status' => DriverWithdrawal::PROCESSING, 'provider_transfer_id' => 'tx1', 'attempts' => 1]);
+        Log::spy();
+
+        $this->transferWebhook('tx1', $w->reference.'-1')->assertOk();
+
+        Log::shouldNotHaveReceived('critical');
+    }
+
+    /** @test */
+    public function the_webhook_attaches_an_approved_withdrawal_after_an_ambiguous_error_and_nothing_is_resent()
+    {
+        $this->gateway->failTransfer = true;
+        $w = $this->withdrawal();
+        $this->reconcile();
+        $this->assertSame(DriverWithdrawal::APPROVED, $w->fresh()->status);
+        $this->gateway->failTransfer = false;
+
+        // Le premier envoi était bien parti : Jèko le signale
+        $this->transferWebhook('tx9', $w->reference.'-1')->assertOk();
+
+        $w->refresh();
+        $this->assertSame(DriverWithdrawal::PROCESSING, $w->status);
+        $this->assertSame('tx9', $w->provider_transfer_id);
+        $this->assertNull($w->next_attempt_at);
+
+        $this->travel(6)->minutes();
+        $this->reconcile();
+        $this->assertCount(1, $this->gateway->transferRequests);
+        $this->assertSame(DriverWithdrawal::PROCESSING, $w->fresh()->status);
+    }
+
+    /** @test */
+    public function the_webhook_attaches_a_failed_withdrawal_and_nothing_is_resent()
+    {
+        $w = $this->withdrawal(['status' => DriverWithdrawal::FAILED, 'attempts' => 5, 'transfer_sequence' => 5, 'last_error' => 'Solde opérateur insuffisant']);
+
+        $this->transferWebhook('tx5', $w->reference.'-5')->assertOk();
+
+        $w->refresh();
+        $this->assertSame(DriverWithdrawal::PROCESSING, $w->status);
+        $this->assertSame('tx5', $w->provider_transfer_id);
+
+        $this->travel(61)->minutes();
+        $this->reconcile();
+        $this->assertCount(0, $this->gateway->transferRequests);
+        $this->assertSame(DriverWithdrawal::PROCESSING, $w->fresh()->status);
     }
 
     /** @test */
@@ -392,6 +471,21 @@ class DriverWithdrawalSendTest extends TestCase
         $this->reconcile();
         $this->reconcile();
 
+        Log::shouldHaveReceived('critical')->withArgs(fn ($message) => $message === 'Retrait bloqué en cours de transfert')->once();
+    }
+
+    /** @test */
+    public function the_stuck_alert_keeps_the_real_error()
+    {
+        Log::spy();
+        $w = $this->withdrawal(['status' => DriverWithdrawal::PROCESSING, 'attempts' => 1, 'last_error' => 'Réseau coupé']);
+
+        $this->travel(25)->hours();
+        $this->reconcile();
+        $this->travel(25)->hours();
+        $this->reconcile();
+
+        $this->assertSame('Réseau coupé | '.\App\Console\Commands\ReconcilePayments::STUCK_REFUND_MARK, $w->fresh()->last_error);
         Log::shouldHaveReceived('critical')->withArgs(fn ($message) => $message === 'Retrait bloqué en cours de transfert')->once();
     }
 }
