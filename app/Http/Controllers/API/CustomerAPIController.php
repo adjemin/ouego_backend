@@ -177,8 +177,10 @@ class CustomerAPIController extends AppBaseController
             return $this->sendError('Le champ phone_number est obligatoire');
         }
 
-        // Vérifier que le profile_id existe
-        if (array_key_exists('profile_id', $input)) {
+        // profile_id est facultatif : vide ou absent => aucun profil
+        if (empty($input['profile_id'])) {
+            unset($input['profile_id']);
+        } else {
             $profile = CustomerProfile::find($input['profile_id']);
             if ($profile == null) {
                 return $this->sendError('Profil introuvable', 404);
@@ -210,7 +212,9 @@ class CustomerAPIController extends AppBaseController
 
         } else {
             $customerDeleted->restore();
-            $customerDeleted->update(['profile_id' => $input['profile_id']]);
+            if (array_key_exists('profile_id', $input)) {
+                $customerDeleted->update(['profile_id' => $input['profile_id']]);
+            }
             $customer = $customerDeleted;
         }
 
