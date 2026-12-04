@@ -30,6 +30,9 @@ abstract class NearestDriverAssignmentService
 {
     protected int $maxUpdateTime = 30; // minutes
 
+    /** Rayon de recherche autour de la carrière pour le sable, quel que soit le rayon demandé. */
+    public const SABLE_MAX_DISTANCE_KM = 30;
+
     private const RENTAL_CANCELLED_STATUSES = [
         Order::CANCELLED,
         Order::CANCELLED_WITH_PAYMENT,
@@ -93,7 +96,8 @@ abstract class NearestDriverAssignmentService
     /**
      * Invite les chauffeurs les mieux classés pour livrer un agrégat depuis sa carrière.
      *
-     * @param int|null $maxDistance Rayon de recherche en kilomètres (ignoré pour le gravier et le ciment)
+     * @param int|null $maxDistance Rayon de recherche en kilomètres (ignoré pour le gravier et le ciment,
+     *                              remplacé par SABLE_MAX_DISTANCE_KM pour le sable)
      */
     public function assignAggregatNearestDrivers(Order $order, $maxDistance = null, $limit = 5): array
     {
@@ -174,7 +178,8 @@ abstract class NearestDriverAssignmentService
     /**
      * Classe les chauffeurs éligibles rattachés à la carrière (AggregatDriverScoringService).
      *
-     * @param int|null $maxDistance Rayon de recherche autour de la carrière en kilomètres (ignoré pour le gravier et le ciment)
+     * @param int|null $maxDistance Rayon de recherche autour de la carrière en kilomètres (ignoré pour le gravier et le ciment,
+     *                              remplacé par SABLE_MAX_DISTANCE_KM pour le sable)
      * @throws \Exception Si la carrière n'existe pas ou si aucun chauffeur n'est trouvé
      */
     public function findAggregatNearestDrivers($carrier_id, $order_id, $service_slug, $limit = 5, $maxDistance = null): array
@@ -207,6 +212,10 @@ abstract class NearestDriverAssignmentService
             Product::GRAVIER_SLUG,
             Product::CIMENT_SLUG,
         ], true);
+
+        if ($productSlug === Product::SABLE_SLUG) {
+            $maxDistance = self::SABLE_MAX_DISTANCE_KM;
+        }
 
         if ($maxDistance && !$isGravier) {
             $this->withinDistance($query, $latitude, $longitude, $maxDistance);
