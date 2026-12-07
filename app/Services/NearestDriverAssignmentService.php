@@ -10,6 +10,7 @@ use App\Models\OrderInvitation;
 use App\Models\OrderItem;
 use App\Models\Product;
 use App\Models\RoutePoint;
+use App\Models\TypeEnginModel;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Log;
 
@@ -28,6 +29,9 @@ use Illuminate\Support\Facades\Log;
 abstract class NearestDriverAssignmentService
 {
     protected int $maxUpdateTime = 30; // minutes
+
+    /** Rayon de recherche autour de la carrière pour le sable, quel que soit le rayon demandé. */
+    public const SABLE_MAX_DISTANCE_KM = 30;
 
     private const RENTAL_CANCELLED_STATUSES = [
         Order::CANCELLED,
@@ -92,7 +96,8 @@ abstract class NearestDriverAssignmentService
     /**
      * Invite les chauffeurs les mieux classés pour livrer un agrégat depuis sa carrière.
      *
-     * @param int|null $maxDistance Rayon de recherche en kilomètres (ignoré pour le gravier et le ciment)
+     * @param int|null $maxDistance Rayon de recherche en kilomètres (ignoré pour le gravier et le ciment,
+     *                              remplacé par SABLE_MAX_DISTANCE_KM pour le sable)
      */
     public function assignAggregatNearestDrivers(Order $order, $maxDistance = null, $limit = 5): array
     {
@@ -161,6 +166,8 @@ abstract class NearestDriverAssignmentService
     {
         $query = $this->eligibleDriversQuery($service_slug, $latitude, $longitude, $orderId);
 
+        $this->withVehicleModelForOrder($query, $orderId);
+
         if ($maxDistance) {
             $this->withinDistance($query, $latitude, $longitude, $maxDistance);
         }
@@ -171,7 +178,8 @@ abstract class NearestDriverAssignmentService
     /**
      * Classe les chauffeurs éligibles rattachés à la carrière (AggregatDriverScoringService).
      *
-     * @param int|null $maxDistance Rayon de recherche autour de la carrière en kilomètres (ignoré pour le gravier et le ciment)
+     * @param int|null $maxDistance Rayon de recherche autour de la carrière en kilomètres (ignoré pour le gravier et le ciment,
+     *                              remplacé par SABLE_MAX_DISTANCE_KM pour le sable)
      * @throws \Exception Si la carrière n'existe pas ou si aucun chauffeur n'est trouvé
      */
     public function findAggregatNearestDrivers($carrier_id, $order_id, $service_slug, $limit = 5, $maxDistance = null): array
@@ -194,14 +202,20 @@ abstract class NearestDriverAssignmentService
         $query = $this->eligibleDriversQuery($service_slug, $latitude, $longitude, $order_id)
             ->whereIn('id', $driverIds);
 
-        // Pas de restriction de distance pour le gravier et le ciment
         $orderItem = OrderItem::where('order_id', $order_id)->first();
-        $isGravier = $orderItem
-            && isset($orderItem->meta_data['product_slug'])
-            && in_array($orderItem->meta_data['product_slug'], [
-                Product::GRAVIER_SLUG,
-                Product::CIMENT_SLUG,
-            ]);
+        $productSlug = $orderItem->meta_data['product_slug'] ?? null;
+
+        $this->withTruckTypeForProduct($query, $productSlug);
+
+        // Pas de restriction de distance pour le gravier et le ciment
+        $isGravier = in_array($productSlug, [
+            Product::GRAVIER_SLUG,
+            Product::CIMENT_SLUG,
+        ], true);
+
+        if ($productSlug === Product::SABLE_SLUG) {
+            $maxDistance = self::SABLE_MAX_DISTANCE_KM;
+        }
 
         if ($maxDistance && !$isGravier) {
             $this->withinDistance($query, $latitude, $longitude, $maxDistance);
@@ -268,6 +282,60 @@ abstract class NearestDriverAssignmentService
             ->whereColumn('drivers.id', 'orders.driver_id')
             ->active()
             ->{$deliveryTypeScope}();
+    }
+
+    /**
+     * Courses : ne garde que les chauffeurs ayant un camion du modèle choisi par le client (meta_data.engin_model).
+     * Les camions dont le modèle n'est pas encore renseigné sont retenus s'ils sont du même type d'engin.
+     * Sans modèle ni type sur la commande, aucun filtre n'est appliqué.
+     */
+    private function withVehicleModelForOrder(Builder $query, ?int $orderId): void
+    {
+        $metaData = $orderId ? (OrderItem::where('order_id', $orderId)->first()?->meta_data ?? []) : [];
+
+        $modelSlug = $metaData['engin_model'] ?? null;
+        $typeEnginSlug = ($modelSlug ? TypeEnginModel::where('slug', $modelSlug)->value('type_engin_slug') : null)
+            ?? ($metaData['type_engin_slug'] ?? null);
+
+        if (!$modelSlug && !$typeEnginSlug) {
+            return;
+        }
+
+        $query->whereExists(fn ($q) => $q->selectRaw('1')
+            ->from('engins')
+            ->whereRaw('engins.driver_id = drivers.id::text')
+            ->whereNull('engins.deleted_at')
+            ->where(function ($q) use ($modelSlug, $typeEnginSlug) {
+                if ($modelSlug) {
+                    $q->where('engins.type_engin_model_slug', $modelSlug);
+                }
+
+                if ($typeEnginSlug) {
+                    $q->orWhere(fn ($q) => $q->whereNull('engins.type_engin_model_slug')
+                        ->where('engins.type_engin', $typeEnginSlug));
+                }
+            }));
+    }
+
+    /**
+     * Ne garde que les chauffeurs ayant au moins un camion (engins.type_engin = slug) d'un type
+     * d'engin associé au produit. Sans type associé au produit, aucun filtre n'est appliqué.
+     */
+    private function withTruckTypeForProduct(Builder $query, ?string $productSlug): void
+    {
+        $product = $productSlug ? Product::where('slug', $productSlug)->first() : null;
+        $typeEnginSlugs = $product ? $product->typeEngins()->pluck('type_engins.slug')->all() : [];
+
+        if (empty($typeEnginSlugs)) {
+            return;
+        }
+
+        // engins.driver_id est un varchar : comparaison avec drivers.id converti en texte
+        $query->whereExists(fn ($q) => $q->selectRaw('1')
+            ->from('engins')
+            ->whereRaw('engins.driver_id = drivers.id::text')
+            ->whereNull('engins.deleted_at')
+            ->whereIn('engins.type_engin', $typeEnginSlugs));
     }
 
     private function withinDistance(Builder $query, $latitude, $longitude, $maxDistance): void

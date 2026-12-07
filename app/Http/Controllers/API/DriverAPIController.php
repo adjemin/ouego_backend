@@ -6,10 +6,17 @@ use App\Http\Requests\API\CreateDriverAPIRequest;
 use App\Http\Requests\API\UpdateDriverAPIRequest;
 use App\Models\Driver;
 use App\Models\Engin;
+use App\Models\TypeEnginModel;
 use App\Models\EnginPicture;
 use App\Models\Invoice;
 use App\Models\Transaction;
 use App\Models\Payment;
+use App\Payments\Exceptions\GatewayException;
+use App\Payments\Exceptions\PaymentProviderUnavailable;
+use App\Payments\Exceptions\PaymentRefused;
+use App\Payments\PaymentService;
+use App\Payments\PhoneNumber;
+use App\Payments\WithdrawalService;
 use App\Models\Zone;
 use App\Models\DriverCarrier;
 use App\Models\OrderInvitation;
@@ -418,9 +425,19 @@ class DriverAPIController extends AppBaseController
             $input = $request->all();
         }
 
+        $typeEnginModel = null;
+        if (!empty($input['type_engin_model_slug'] ?? null)) {
+            $typeEnginModel = TypeEnginModel::where('slug', $input['type_engin_model_slug'])->first();
+            if ($typeEnginModel === null) {
+                return $this->sendError("Modèle d'engin introuvable", 400);
+            }
+        }
+
         $car = Engin::create([
             "car_docs" => $request->input("car_docs"),
-            "driver_id" => $driver->id
+            "driver_id" => $driver->id,
+            "type_engin_model_slug" => $typeEnginModel?->slug,
+            "type_engin" => $typeEnginModel?->type_engin_slug,
         ]);
 
         $pictures = $request->input("pictures");
@@ -460,16 +477,34 @@ class DriverAPIController extends AppBaseController
             $input = $request->all();
         }
 
+        $driver = auth('api-drivers')->user();
+
+        // Un chauffeur ne peut modifier que ses propres camions
         /** @var Engin $engin */
-        $engin = $this->enginRepository->find($id);
+        $engin = Engin::where('id', $id)->where('driver_id', (string) $driver->id)->first();
 
         if (empty($engin)) {
             return $this->sendError('Engin introuvable');
         }
 
-        $engin = $this->enginRepository->update($input, $id);
+        // Le propriétaire du camion ne se change pas par cette route
+        unset($input['driver_id']);
 
-        $driver = auth('api-drivers')->user();
+        if (array_key_exists('type_engin_model_slug', $input)) {
+            if (empty($input['type_engin_model_slug'])) {
+                $input['type_engin_model_slug'] = null;
+            } else {
+                $typeEnginModel = TypeEnginModel::where('slug', $input['type_engin_model_slug'])->first();
+                if ($typeEnginModel === null) {
+                    return $this->sendError("Modèle d'engin introuvable", 400);
+                }
+
+                // Le type du camion découle de son modèle
+                $input['type_engin'] = $typeEnginModel->type_engin_slug;
+            }
+        }
+
+        $engin->fill($input)->save();
 
         $token = JWTAuth::fromUser($driver);
 
@@ -692,27 +727,24 @@ class DriverAPIController extends AppBaseController
 
     public function depositBalance(Request $request){
 
-        try{
-            // Validation des données d'entrée
-            // Le portefeuille est toujours celui du chauffeur connecté : un driver_id envoyé par l'app est ignoré
-            $validator = Validator::make($request->all(), [
-                'amount' => 'required|numeric|min:100'
-            ]);
+        // Le portefeuille est toujours celui du chauffeur connecté : un driver_id envoyé par l'app est ignoré
+        $validator = Validator::make($request->all(), [
+            'amount' => 'required|numeric|min:100',
+            'payment_method' => 'required|string',
+        ]);
 
-            if ($validator->fails()) {
-                return $this->sendError('Données invalides', 422);
-            }
+        if ($validator->fails()) {
+            return $this->sendError('Données invalides', 422);
+        }
 
-            // Récupération des données
-            $input = $request->all();
-            $amount = intval($input['amount']);
+        $amount = intval($request->input('amount'));
 
-            /** @var Driver $driver */
-            $driver = auth('api-drivers')->user();
+        /** @var Driver $driver */
+        $driver = auth('api-drivers')->user();
 
-            DB::beginTransaction();
+        DB::beginTransaction();
 
-
+        try {
             $transaction = Transaction::create([
                 'user_id' => $driver->id,
                 'status' => Transaction::CREATED,
@@ -739,107 +771,63 @@ class DriverAPIController extends AppBaseController
                 'service_due' => 0
             ]);
 
-            $payment = Payment::create([
-                'invoice_id' => $invoice->id,
-                'payment_method_code' => 'online',
-                'payment_reference' => Payment::generateReference(),
-                'amount' => $invoice->total,
-                'currency_code' => $invoice->currency_code,
-                'user_id' => $driver->id,
-                'status' => Payment::STATUS_INITIATED,
-                'is_waiting' => true,
-                'is_completed' => false
-            ]);
-
-            $payment = Payment::where(['id' => $payment->id])->first();
+            $payment = app(PaymentService::class)->start($invoice, $driver->id, (string) $request->input('payment_method'), $driver->getTable());
 
             DB::commit();
 
-
             return $this->sendResponse($payment->toArray(), 'Paiement créé avec succès');
-        }catch (\Exception $e) {
-            return $this->sendError('Une erreur est survenue => '.$e->getMessage(), 500);
+        } catch (GatewayException $e) {
+            // Le paiement et la recharge sont conservés en échec pour la traçabilité
+            DB::commit();
+
+            return $this->paymentErrorResponse($e);
+        } catch (PaymentProviderUnavailable|PaymentRefused $e) {
+            DB::rollBack();
+
+            return $this->paymentErrorResponse($e);
+        } catch (\Throwable $e) {
+            DB::rollBack();
+            throw $e;
         }
-
-
     }
 
 
-     public function withdrawBalance(Request $request){
-
-        try{
-            // Validation des données d'entrée
-            // Le portefeuille est toujours celui du chauffeur connecté : un driver_id envoyé par l'app est ignoré
-            $validator = Validator::make($request->all(), [
-                'amount' => 'required|numeric|min:100'
-            ]);
-
-            if ($validator->fails()) {
-                return $this->sendError('Données invalides', 422);
-            }
-
-
-            // Récupération des données
-            $input = $request->all();
-            $amount = intval($input['amount']);
-
-            /** @var Driver $driver */
-            $driver = auth('api-drivers')->user();
-
-            if(intval($driver->current_balance) < $amount){
-                return $this->sendError('Solde insuffisant',400);
-            }
-
-            DB::beginTransaction();
-
-            $transaction = Transaction::create([
-                'user_id' => $driver->id,
-                'status' => Transaction::CREATED,
-                'type' => Transaction::TYPE_WITHDRAWAL,
-                'user_source' => $driver->getTable(),
-                'currency_code' => 'XOF',
-                'amount' => $amount,
-                'is_in' => false
-            ]);
-
-            $invoice = Invoice::create([
-                'order_id' => $transaction->id,
-                'customer_id' => $driver->id,
-                'order_source' => $transaction->getTable(),
-                'reference' => Invoice::generateID("WALLET", $transaction->id, $driver->id),
-                'subtotal' => $amount,
-                'tax' => 0,
-                'fees_delivery' => 0,
-                'total' => $amount,
-                'status' => Invoice::UNPAID,
-                'is_paid_by_customer' => false,
-                'currency_code' => 'XOF',
-                'driver_due' => 0,
-                'service_due' => 0
-            ]);
-
-            $payment = Payment::create([
-                'invoice_id' => $invoice->id,
-                'payment_method_code' => 'online',
-                'payment_reference' => Payment::generateReference(),
-                'amount' => $invoice->total,
-                'currency_code' => $invoice->currency_code,
-                'user_id' => $driver->id,
-                'status' => Payment::STATUS_INITIATED,
-                'is_waiting' => true,
-                'is_completed' => false
-            ]);
-
-            $payment = Payment::where(['id' => $payment->id])->first();
-
-            DB::commit();
-
-            return $this->sendResponse($payment->toArray(), 'Paiement créé avec succès');
-        }catch (\Exception $e) {
-            return $this->sendError('Une erreur est survenue => '.$e->getMessage(), 500);
+    public function withdrawBalance(Request $request)
+    {
+        // Le portefeuille est toujours celui du chauffeur connecté : un driver_id envoyé par l'app est ignoré
+        if (! $request->filled('payment_method') || ! $request->filled('phone')) {
+            return $this->sendError("Veuillez mettre à jour l'application pour effectuer un retrait", 422);
         }
 
+        $validator = Validator::make($request->all(), [
+            'amount' => 'required|numeric|min:100',
+            'payment_method' => 'required|string',
+            'phone' => 'required|string',
+        ]);
 
+        if ($validator->fails()) {
+            return $this->sendError('Données invalides', 422);
+        }
+
+        if (PhoneNumber::normalizeCi((string) $request->input('phone')) === null) {
+            return $this->sendError('Numéro de téléphone invalide', 422);
+        }
+
+        /** @var Driver $driver */
+        $driver = auth('api-drivers')->user();
+
+        try {
+            $withdrawal = app(WithdrawalService::class)->request(
+                $driver,
+                intval($request->input('amount')),
+                (string) $request->input('payment_method'),
+                (string) $request->input('phone')
+            );
+        } catch (PaymentProviderUnavailable|PaymentRefused $e) {
+            return $this->paymentErrorResponse($e);
+        }
+
+        return $this->sendResponse($withdrawal->toArray(), 'Demande de retrait enregistrée');
     }
 
     public function getDailyEarnings(Request $request): JsonResponse

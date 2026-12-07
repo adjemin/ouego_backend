@@ -215,6 +215,36 @@ class Order extends Model
         ];
     }
 
+    /**
+     * Statuts atteints une fois la marchandise chargée (ou au-delà).
+     */
+    const LOADED_STATUSES = [
+        self::PICKUPED,
+        self::DELIVERY_ARRIVED,
+        self::PAY_WAITING,
+        self::READY_FOR_DELIVERY_CONFIRMATION,
+        self::DELIVERED,
+        self::DELIVERED_FINISH,
+        self::RETURNING,
+        self::RETURN_ARRIVED,
+        self::READY_FOR_RETURN_CONFIRMATION,
+        self::RETURNED_FINISH,
+        self::CANCELLED_WITH_ITEMS_ON_HANDS,
+    ];
+
+    /**
+     * Agrégats : le chauffeur a chargé dès que le point de départ (la carrière) est validé.
+     */
+    public function isLoaded(): bool
+    {
+        return in_array($this->status, self::LOADED_STATUSES, true)
+            || RoutePoint::where('order_id', $this->id)
+                ->where('type', RoutePoint::POINT_TYPE_SOURCE)
+                ->where('is_completed', true)
+                ->where('is_successful', true)
+                ->exists();
+    }
+
     public function items(): HasMany
     {
         return $this->hasMany(OrderItem::class, 'order_id', 'id');
@@ -284,6 +314,20 @@ class Order extends Model
     public function getServiceAttribute()
     {
         return $this->serializedRelation('service');
+    }
+
+    // Facture de la commande, sans confondre avec une facture de recharge portefeuille (order_id = id de transaction)
+    public function orderInvoice(): ?Invoice
+    {
+        return Invoice::where('order_id', $this->id)
+            ->where(fn ($q) => $q->whereNull('order_source')->orWhere('order_source', '<>', 'transactions'))
+            ->first();
+    }
+
+    // Tout ce qui n'est pas du cash se paie en ligne, avant la recherche de chauffeur (même règle que chargeDriver)
+    public function isPaidOnline(): bool
+    {
+        return $this->payment_method_code !== self::PAYMENT_MODE_CASH;
     }
 
     //chargeDriver()
@@ -445,7 +489,6 @@ class Order extends Model
                     self::CANCELLED_WITH_PAYMENT,
                     self::CANCELLED_BY_TAXI,
                     self::FAILED,
-                    self::PERFORMER_NOT_FOUND,
                 ]);
     }
 

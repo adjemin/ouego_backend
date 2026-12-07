@@ -49,6 +49,7 @@ Route::prefix('v1/')->group(function () {
     Route::get('products/list', [App\Http\Controllers\API\ProductAPIController::class, 'index']);
     Route::post('products/create', [App\Http\Controllers\API\ProductAPIController::class, 'store'])->middleware("auth.customer:api-customers");
     Route::get('products/{id}', [App\Http\Controllers\API\ProductAPIController::class, 'show'])->middleware("auth.customer:api-customers");
+    Route::put('products/{id}/type-engins', [App\Http\Controllers\API\ProductAPIController::class, 'syncTypeEngins'])->middleware("auth.customer:api-customers");
 
     Route::post('product_types/create', [App\Http\Controllers\API\ProductTypeAPIController::class, 'store'])->middleware("auth.customer:api-customers");
 
@@ -58,9 +59,11 @@ Route::prefix('v1/')->group(function () {
     Route::put('orders/{id}/pay', [App\Http\Controllers\API\OrderAPIController::class, 'pay'])->middleware("auth.customer:api-customers");
 
     //Webhook
-    Route::post('payments/webhook', [App\Http\Controllers\API\PaymentAPIController::class, 'webhook']);
+    // Moyens de paiement en ligne de l'opérateur actif (public)
+    Route::get('payments/methods', [App\Http\Controllers\API\PaymentAPIController::class, 'methods']);
 
-    Route::get('payments/webhook', [App\Http\Controllers\API\PaymentAPIController::class, 'webhook']);
+    // Webhook signé d'un opérateur de paiement (Jèko : /payments/webhook/jeko)
+    Route::post('payments/webhook/{provider}', [App\Http\Controllers\API\PaymentWebhookController::class, 'handle'])->name('payments.webhook.provider');
 
 
     //Confirmer une course (client)
@@ -154,6 +157,9 @@ Route::prefix('v1/')->group(function () {
 
     Route::post('drivers/transactions/balance/deposit', [App\Http\Controllers\API\DriverAPIController::class, 'depositBalance'])->middleware("auth.driver:api-drivers");
     Route::post('drivers/transactions/balance/withdraw', [App\Http\Controllers\API\DriverAPIController::class, 'withdrawBalance'])->middleware("auth.driver:api-drivers");
+    Route::get('drivers/withdrawals/quote', [App\Http\Controllers\API\DriverWithdrawalAPIController::class, 'quote'])->middleware("auth.driver:api-drivers");
+    Route::get('drivers/withdrawals', [App\Http\Controllers\API\DriverWithdrawalAPIController::class, 'index'])->middleware("auth.driver:api-drivers");
+    Route::put('drivers/withdrawals/{id}/cancel', [App\Http\Controllers\API\DriverWithdrawalAPIController::class, 'cancel'])->middleware("auth.driver:api-drivers");
     Route::get('drivers/earnings/daily', [App\Http\Controllers\API\DriverAPIController::class, 'getDailyEarnings'])->middleware("auth.driver:api-drivers");
     Route::put('drivers/zone-base/update', [App\Http\Controllers\API\DriverAPIController::class, 'updateZoneBase'])->middleware("auth.driver:api-drivers");
     Route::get('drivers/order-invitations/pending', [App\Http\Controllers\API\DriverAPIController::class, 'getPendingOrderInvitations'])->middleware("auth.driver:api-drivers");
