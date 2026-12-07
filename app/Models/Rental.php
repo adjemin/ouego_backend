@@ -31,6 +31,9 @@ class Rental extends Model
     const AWAITING = [self::PAYMENT_PENDING, self::REQUESTED];
     const IN_PROGRESS = [self::PAYMENT_PENDING, self::REQUESTED, self::CONFIRMED, self::ONGOING];
 
+    /** Après la fin des dates, le chauffeur qui a oublié peut encore déclarer la livraison. */
+    private const DELIVERY_GRACE_HOURS = 24;
+
     const SHIFT_DAY = 'day';
     const SHIFT_NIGHT = 'night';
     const SHIFT_DOUBLE = 'double';
@@ -94,6 +97,12 @@ class Rental extends Model
     {
         return Carbon::parse($this->end_date)->startOfDay()->addDay()
             ->addHours($this->shift === self::SHIFT_DAY ? 0 : 7);
+    }
+
+    /** Sans livraison déclarée à cet instant, la réservation est annulée et remboursée. */
+    public function deliveryDeadline(): Carbon
+    {
+        return $this->endsAt()->addHours(self::DELIVERY_GRACE_HOURS);
     }
 
     /** @param string $actor customer|driver|system|admin */

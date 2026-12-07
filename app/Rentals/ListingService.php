@@ -146,14 +146,19 @@ class ListingService
         $unavailability->delete();
     }
 
-    /** Papiers, type ou année du véhicule modifiés : Ouego doit relire l'annonce déjà soumise. */
+    /**
+     * Papiers, type ou année du véhicule modifiés : Ouego doit relire l'annonce déjà soumise. Si un élément obligatoire
+     * a été effacé, elle redevient un brouillon : le chauffeur la complète avant de la soumettre à nouveau.
+     */
     public function vehicleChanged(Engin $car): void
     {
         DB::transaction(function () use ($car) {
             $listing = RentalListing::where('engin_id', $car->id)->whereIn('status', self::SUBMITTED)->lockForUpdate()->first();
             if ($listing) {
                 $listing->revision++;
-                $this->sendToReview($listing);
+                $this->missing($listing)
+                    ? $listing->fill(['status' => RentalListing::DRAFT])->save()
+                    : $this->sendToReview($listing);
             }
         });
     }

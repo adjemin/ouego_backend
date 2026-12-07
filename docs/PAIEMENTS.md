@@ -331,7 +331,7 @@ client à 100 % depuis le dashboard (véhicule déclaré livré mais jamais venu
 ### Alertes (`critical`)
 
 - « Location : véhicule non livré le premier jour » : appeler le chauffeur et le client. Sans action, la réservation est
-  annulée et remboursée à la fin des dates.
+  annulée et remboursée 24 h après la fin des dates. Le chauffeur peut déclarer la livraison jusque-là.
 - « Location : retour non déclaré » : vérifier avec le client avant le versement, dû 24 h plus tard.
 
 ### Settings

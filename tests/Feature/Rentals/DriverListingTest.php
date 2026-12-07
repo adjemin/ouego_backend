@@ -323,6 +323,24 @@ class DriverListingTest extends TestCase
         $this->assertSame(2, $listing->fresh()->revision);
     }
 
+    /**
+     * @test
+     * @testWith ["PUBLISHED"]
+     *           ["SUSPENDED"]
+     *           ["PENDING_REVIEW"]
+     */
+    public function a_vehicle_made_incomplete_returns_the_listing_to_draft(string $status)
+    {
+        $listing = $this->own(['status' => $status]);
+
+        $listing->engin->update(['numero_carte_grise' => null]);
+        $this->assertSame([RentalListing::DRAFT, 2], [$listing->fresh()->status, $listing->fresh()->revision]);
+
+        $this->api('PUT', "/{$listing->id}/submit")->assertStatus(422)->assertJsonPath('data.missing', ['carte_grise']);
+        $listing->engin->update(['numero_carte_grise' => 'CG-2']);
+        $this->api('PUT', "/{$listing->id}/submit")->assertOk()->assertJsonPath('data.status', 'PENDING_REVIEW');
+    }
+
     /** @test */
     public function a_vehicle_change_does_not_submit_a_draft()
     {

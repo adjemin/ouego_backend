@@ -56,7 +56,7 @@ class ProcessRentals extends Command
         );
         $this->each(
             Rental::where('status', Rental::CONFIRMED)->where('end_date', '<', today()),
-            fn (Rental $r) => now()->gte($r->endsAt()) && $cancellation->cancel($r, 'system', null, 'Véhicule jamais livré'),
+            fn (Rental $r) => now()->gte($r->deliveryDeadline()) && $cancellation->cancel($r, 'system', null, 'Véhicule jamais livré'),
         );
         $this->each(
             Rental::whereIn('status', [Rental::ONGOING, Rental::FINISHED])->whereNull('received_at')->where('delivered_at', '<=', now()->subDay()),
@@ -144,8 +144,8 @@ class ProcessRentals extends Command
     {
         if ($this->claim($rental, 'no_show_alerted_at')) {
             Log::critical('Location : véhicule non livré le premier jour', ['rental_id' => $rental->id, 'driver_id' => $rental->driver_id]);
-            // Dates déjà terminées : l'annulation qui suit prévient les deux
-            if (now()->lt($rental->endsAt())) {
+            // Délai déjà dépassé : l'annulation qui suit prévient les deux
+            if (now()->lt($rental->deliveryDeadline())) {
                 $notifier->neverDelivered($rental);
             }
         }

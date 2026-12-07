@@ -28,8 +28,8 @@ class RentalFulfilment
             if (now()->lt($rental->start_date)) {
                 throw new RentalRefused('La livraison se déclare à partir du premier jour de location');
             }
-            if (now()->gte($rental->endsAt())) {
-                throw new RentalRefused('La période de location est terminée');
+            if (now()->gte($rental->deliveryDeadline())) {
+                throw new RentalRefused('Le délai pour déclarer la livraison est dépassé');
             }
 
             $rental->fill(['status' => Rental::ONGOING, 'delivered_at' => now()])->save();

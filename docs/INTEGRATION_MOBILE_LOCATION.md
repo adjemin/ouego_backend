@@ -233,7 +233,7 @@ Un brouillon peut être incomplet. À la soumission, ce qui manque est listé :
 Statuts : `DRAFT` → `PENDING_REVIEW` → `PUBLISHED` ou `REJECTED` (`rejection_reason`) ; `PUBLISHED` ↔ `SUSPENDED`.
 
 Changer le prix, les photos, l'état, la capacité ou les papiers du véhicule renvoie l'annonce en validation : elle est
-masquée en attendant. **Prévenir le chauffeur avant d'enregistrer.** Les réservations existantes ne changent pas.
+masquée en attendant. Si une information obligatoire du véhicule est effacée, l'annonce redevient `DRAFT`. **Prévenir le chauffeur avant d'enregistrer.** Les réservations existantes ne changent pas.
 
 ### Réservations
 
@@ -243,7 +243,7 @@ masquée en attendant. **Prévenir le chauffeur avant d'enregistrer.** Les rése
 | `PUT drivers/rentals/{id}/accept` `{designated_driver_name?, designated_driver_phone?}` | `REQUESTED`, avant `respond_by` |
 | `PUT drivers/rentals/{id}/refuse` | `REQUESTED` |
 | `PUT drivers/rentals/{id}/cancel` `{reason?}` | Avant la livraison. Après acceptation : pénalité, et annonce moins visible 30 jours |
-| `PUT drivers/rentals/{id}/deliver` `{photos: [url, …]}` | `CONFIRMED`, dès le premier jour, 4 à 20 photos |
+| `PUT drivers/rentals/{id}/deliver` `{photos: [url, …]}` | `CONFIRMED`, du premier jour à 24 h après la fin des dates, 4 à 20 photos |
 | `PUT drivers/rentals/{id}/return` `{photos: [url, …]}` | `ONGOING`, dès le dernier jour, 1 à 20 photos |
 | `PUT drivers/rentals/{id}/ready` | Après le retour : véhicule prêt avant la fin de la remise en état |
 
@@ -258,7 +258,8 @@ La réservation a les mêmes champs que côté client, sauf `payment_expires_at`
 ```
 
 Livraison non déclarée : rappel au chauffeur (notification et SMS) le premier jour à 18h00, 22h00 pour la nuit seule, puis
-une notification le lendemain. Sans déclaration à la fin des dates, la location est annulée et le client remboursé.
+une notification le lendemain. La livraison peut être déclarée jusqu'à 24 h après la fin des dates ; ensuite, la location
+est annulée et le client remboursé.
 
 Le numéro du client apparaît à partir de `CONFIRMED`. `driver_amount` est la somme qui sera versée.
 

@@ -46,13 +46,16 @@ class RentalFulfilmentTest extends TestCase
     }
 
     /** @test */
-    public function a_delivery_after_the_end_of_the_dates_is_refused()
+    public function a_delivery_can_be_declared_until_24_hours_after_the_end()
     {
         $rental = $this->paidRental(Rental::CONFIRMED);
 
-        Carbon::setTestNow('2027-01-13 00:00:00');
+        Carbon::setTestNow('2027-01-14 00:00:00');
         $this->byDriver($rental, 'deliver', 4)->assertStatus(400);
         $this->assertSame(Rental::CONFIRMED, $rental->fresh()->status);
+
+        Carbon::setTestNow('2027-01-13 23:59:00');
+        $this->byDriver($rental, 'deliver', 4)->assertOk();
     }
 
     /** @test */

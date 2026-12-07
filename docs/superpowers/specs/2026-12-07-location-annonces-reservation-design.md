@@ -211,7 +211,8 @@ PAYMENT_PENDING → REQUESTED → CONFIRMED → ONGOING → FINISHED → CLOSED
   conducteur, affichés au client. Le calendrier et le versement restent ceux du propriétaire.
 - **Réception non confirmée [Proposé]** : considérée comme faite après 24 h. Elle ne bloque pas le versement.
 - **Véhicule jamais livré [Proposé]** : dès le lendemain du jour de début, le client peut annuler et être remboursé à
-  100 %, et Ouego est alerté. Sans action, la réservation est annulée et remboursée à la fin des dates.
+  100 %, et Ouego est alerté. Sans action, la réservation est annulée et remboursée 24 h après la fin des dates
+  **[Décidé après relecture]** ; le chauffeur peut déclarer la livraison jusque-là.
   **[Ajouté après relecture]** Le chauffeur reçoit un rappel le premier jour (18h00, 22h00 pour la nuit seule), puis le
   lendemain.
 - **Retour non déclaré [Proposé]** : la location passe en `FINISHED` 24 h après sa fin, avec une alerte à Ouego.

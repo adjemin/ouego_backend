@@ -83,6 +83,7 @@ class RentalCancellationTest extends TestCase
             'client, 48 h avant' => ['customer', Rental::CONFIRMED, '2027-01-08 00:00:00', 129000, 40000, 0],
             'client, jour du début' => ['customer', Rental::CONFIRMED, '2027-01-10 23:59:00', 129000, 40000, 0],
             'client, lendemain, jamais livré' => ['customer', Rental::CONFIRMED, '2027-01-11 00:00:00', 174000, 0, 0],
+            'client, jamais livré, après la fin' => ['customer', Rental::CONFIRMED, '2027-01-13 12:00:00', 174000, 0, 0],
             'chauffeur refuse' => ['refuse', Rental::REQUESTED, '2026-12-20 10:00:00', 174000, 0, 0],
             'chauffeur annule une demande' => ['driver', Rental::REQUESTED, '2026-12-20 10:00:00', 174000, 0, 0],
             'chauffeur annule' => ['driver', Rental::CONFIRMED, '2026-12-25 10:00:00', 174000, 0, 5000],

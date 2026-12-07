@@ -114,7 +114,11 @@ class ProcessRentalsTest extends TestCase
         $this->assertAlertedOnce($rental);
         $this->assertSame(Rental::CONFIRMED, $rental->fresh()->status);
 
-        $this->process('2027-01-13 00:00:00');
+        // 24 h de plus après la fin des dates : le chauffeur a pu oublier de déclarer
+        $this->process('2027-01-13 23:59:00');
+        $this->assertSame(Rental::CONFIRMED, $rental->fresh()->status);
+
+        $this->process('2027-01-14 00:00:00');
         $this->assertSame([Rental::CANCELLED, 174000], [$rental->fresh()->status, $rental->fresh()->refund_amount]);
         $this->assertSame(174000, (int) PaymentRefund::sole()->amount);
         $this->assertSame(0, RentalPayout::count());
@@ -122,9 +126,9 @@ class ProcessRentalsTest extends TestCase
 
     /**
      * @test
-     * @testWith ["day", "18:00:00", "13/01 à 00h00"]
-     *           ["double", "18:00:00", "13/01 à 07h00"]
-     *           ["night", "22:00:00", "13/01 à 07h00"]
+     * @testWith ["day", "18:00:00", "14/01 à 00h00"]
+     *           ["double", "18:00:00", "14/01 à 07h00"]
+     *           ["night", "22:00:00", "14/01 à 07h00"]
      */
     public function the_driver_is_reminded_to_declare_the_delivery_on_the_first_day(string $shift, string $time, string $deadline)
     {
@@ -149,18 +153,41 @@ class ProcessRentalsTest extends TestCase
     }
 
     /** @test */
-    public function a_one_day_rental_never_delivered_gets_the_reminder_then_only_the_cancellation()
+    public function a_one_day_rental_never_delivered_is_cancelled_24_hours_after_its_end()
     {
         Log::spy();
         $rental = $this->paidRental(Rental::CONFIRMED, ['end_date' => '2027-01-10', 'blocked_until' => '2027-01-10']);
 
         $this->process('2027-01-10 18:00:00');
         $this->process('2027-01-11 00:00:00');
-
-        $this->assertSame(Rental::CANCELLED, $rental->fresh()->status);
+        $this->process('2027-01-11 23:59:00');
+        $this->assertSame(Rental::CONFIRMED, $rental->fresh()->status);
         $this->assertAlertedOnce($rental);
-        $this->assertSame(['Réservation annulée'], CustomerNotification::pluck('title')->all());
-        $this->assertSame(['Livraison non déclarée', 'Réservation annulée'], DriverNotification::orderBy('id')->pluck('title')->all());
+
+        $this->process('2027-01-12 00:00:00');
+        $this->assertSame(Rental::CANCELLED, $rental->fresh()->status);
+        $this->assertSame(['Véhicule non livré ?', 'Réservation annulée'], CustomerNotification::orderBy('id')->pluck('title')->all());
+        $this->assertSame(['Livraison non déclarée', 'Livraison non déclarée', 'Réservation annulée'], DriverNotification::orderBy('id')->pluck('title')->all());
+    }
+
+    /** @test */
+    public function a_delivery_declared_during_the_extra_24_hours_is_paid_a_day_later()
+    {
+        $rental = $this->paidRental(Rental::CONFIRMED, ['end_date' => '2027-01-10', 'blocked_until' => '2027-01-10']);
+        Carbon::setTestNow('2027-01-11 23:50:00');
+        $this->actingAs($rental->driver, 'api-drivers')->putJson("/api/v1/drivers/rentals/{$rental->id}/deliver", [
+            'photos' => array_map(fn ($i) => "https://files.ouego.test/{$i}.jpg", range(1, 4)),
+        ])->assertOk();
+
+        $this->process('2027-01-12 00:00:00');
+        $this->assertSame(Rental::FINISHED, $rental->fresh()->status);
+        $this->assertSame(0, PaymentRefund::count());
+
+        // Le client garde 24 h pour contester
+        $this->process('2027-01-12 23:59:00');
+        $this->assertEquals(0, $rental->driver->fresh()->current_balance);
+        $this->process('2027-01-13 00:00:00');
+        $this->assertEquals(169000, $rental->driver->fresh()->current_balance);
     }
 
     /** @test */

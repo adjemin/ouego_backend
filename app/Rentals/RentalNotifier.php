@@ -108,7 +108,7 @@ class RentalNotifier
 
     private function deliveryDeadline(Rental $rental): string
     {
-        return 'Sans déclaration, la location sera annulée sans versement le '.$rental->endsAt()->format('d/m à H\hi');
+        return 'Sans déclaration, la location sera annulée sans versement le '.$rental->deliveryDeadline()->format('d/m à H\hi');
     }
 
     private function dates(Rental $rental): string
