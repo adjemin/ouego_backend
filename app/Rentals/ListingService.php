@@ -1,0 +1,248 @@
+<?php
+
+namespace App\Rentals;
+
+use App\Models\Driver;
+use App\Models\Engin;
+use App\Models\Rental;
+use App\Models\RentalListing;
+use App\Models\RentalUnavailability;
+use App\Models\TypeEnginModel;
+use App\Rentals\Exceptions\RentalRefused;
+use Carbon\Carbon;
+use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * Cycle de vie d'une annonce côté chauffeur. La publication et le refus se font dans le dashboard.
+ */
+class ListingService
+{
+    /** Un changement de ces champs fait repasser l'annonce par la validation (les photos aussi). */
+    private const REVIEWED_FIELDS = ['day_price', 'night_price', 'condition', 'payload_tonnes', 'bucket_volume_m3'];
+
+    /** Statuts où l'annonce a déjà été soumise : elle doit rester complète. */
+    private const SUBMITTED = [RentalListing::PENDING_REVIEW, RentalListing::PUBLISHED, RentalListing::SUSPENDED];
+
+    private const REQUIRED_CONDITIONS = ['fuel', 'usage_zone', 'day_start', 'day_end'];
+
+    private const MIN_PHOTOS = 4;
+
+    private const TIPPER = 'camion-benne';
+
+    public function __construct(private CityResolver $cities)
+    {
+    }
+
+    public function create(Driver $driver, array $data): RentalListing
+    {
+        $car = Engin::whereKey($data['engin_id'])->where('driver_id', (string) $driver->id)->first();
+        if (! $car) {
+            throw new RentalRefused('Véhicule introuvable', 404);
+        }
+
+        try {
+            return DB::transaction(function () use ($driver, $car, $data) {
+                $listing = new RentalListing(Arr::except($data, ['photos', 'engin_id']));
+                $listing->engin_id = $car->id;
+                $listing->driver_id = $driver->id;
+                $this->checkDurations($listing);
+                $listing->save();
+                $this->replacePhotos($listing, $data['photos'] ?? []);
+
+                return $listing->fresh();
+            });
+        } catch (UniqueConstraintViolationException) {
+            throw new RentalRefused('Ce véhicule a déjà une annonce');
+        }
+    }
+
+    public function update(RentalListing $listing, array $data): RentalListing
+    {
+        // Appel à Google hors de la transaction
+        if (isset($data['departure_latitude'], $data['departure_longitude'])) {
+            $data['city'] = $this->cities->cityAt((float) $data['departure_latitude'], (float) $data['departure_longitude']);
+        }
+
+        return DB::transaction(function () use ($listing, $data) {
+            $listing = RentalListing::whereKey($listing->id)->lockForUpdate()->firstOrFail();
+            $listing->fill(Arr::except($data, ['photos', 'engin_id']));
+            $this->checkDurations($listing);
+
+            $needsReview = $listing->isDirty(self::REVIEWED_FIELDS);
+            if ($listing->isDirty('condition')) {
+                $listing->is_new_verified = false;
+            }
+            if (array_key_exists('photos', $data) && $this->photosChanged($listing, $data['photos'])) {
+                $this->replacePhotos($listing, $data['photos']);
+                $needsReview = true;
+            }
+
+            $listing->revision++;
+            $listing->save();
+
+            if (in_array($listing->status, self::SUBMITTED, true)) {
+                $this->assertComplete($listing);
+                if ($needsReview) {
+                    $this->sendToReview($listing);
+                }
+            }
+
+            return $listing->fresh();
+        });
+    }
+
+    public function submit(RentalListing $listing): RentalListing
+    {
+        $city = $listing->city;
+        if ($city === null && $listing->departure_latitude !== null && $listing->departure_longitude !== null) {
+            $city = $this->cities->cityAt($listing->departure_latitude, $listing->departure_longitude);
+        }
+
+        return $this->transition($listing, [RentalListing::DRAFT, RentalListing::REJECTED], 'Cette annonce a déjà été soumise',
+            function (RentalListing $listing) use ($city) {
+                $this->assertComplete($listing);
+                $listing->city ??= $city;
+                $this->sendToReview($listing);
+            });
+    }
+
+    public function suspend(RentalListing $listing): RentalListing
+    {
+        return $this->transition($listing, [RentalListing::PUBLISHED], 'Seule une annonce publiée peut être suspendue',
+            fn (RentalListing $listing) => $listing->update(['status' => RentalListing::SUSPENDED]));
+    }
+
+    public function resume(RentalListing $listing): RentalListing
+    {
+        return $this->transition($listing, [RentalListing::SUSPENDED], 'Cette annonce n\'est pas suspendue',
+            fn (RentalListing $listing) => $listing->update(['status' => RentalListing::PUBLISHED]));
+    }
+
+    /** Bloque des jours. Les jours déjà réservés sont refusés ; ceux d'une remise en état peuvent être prolongés. */
+    public function block(RentalListing $listing, Carbon $start, Carbon $end, ?string $reason): RentalUnavailability
+    {
+        return DB::transaction(function () use ($listing, $start, $end, $reason) {
+            // Même verrou que la réservation : l'une passe entièrement avant l'autre
+            Driver::whereKey($listing->driver_id)->lockForUpdate()->first();
+
+            $booked = $listing->rentals()->whereIn('status', Rental::ACTIVE)
+                ->where('start_date', '<=', $end->toDateString())
+                ->where('end_date', '>=', $start->toDateString())
+                ->exists();
+            if ($booked) {
+                throw new RentalRefused("Ces jours sont déjà réservés : annulez d'abord la réservation");
+            }
+
+            return $listing->unavailabilities()->create([
+                'start_date' => $start->toDateString(), 'end_date' => $end->toDateString(), 'reason' => $reason,
+            ]);
+        });
+    }
+
+    public function unblock(RentalUnavailability $unavailability): void
+    {
+        $unavailability->delete();
+    }
+
+    /** Papiers, type ou année du véhicule modifiés : Ouego doit relire l'annonce déjà soumise. */
+    public function vehicleChanged(Engin $car): void
+    {
+        DB::transaction(function () use ($car) {
+            $listing = RentalListing::where('engin_id', $car->id)->whereIn('status', self::SUBMITTED)->lockForUpdate()->first();
+            if ($listing) {
+                $listing->revision++;
+                $this->sendToReview($listing);
+            }
+        });
+    }
+
+    /** Éléments obligatoires absents, sous des codes que l'app peut rattacher à ses champs. */
+    public function missing(RentalListing $listing): array
+    {
+        $car = $listing->engin()->first();
+        $model = $car?->type_engin_model_slug ? TypeEnginModel::where('slug', $car->type_engin_model_slug)->first() : null;
+        $positions = $listing->photos()->pluck('position');
+        $conditions = $listing->conditions ?? [];
+
+        $checks = [
+            'day_price' => $listing->day_price !== null,
+            'condition' => $listing->condition !== null,
+            'payload_tonnes' => $listing->payload_tonnes !== null,
+            'bucket_volume_m3' => $car?->type_engin !== self::TIPPER || $listing->bucket_volume_m3 !== null,
+            'departure' => $listing->departure_latitude !== null && $listing->departure_longitude !== null,
+            'max_distance_km' => $listing->max_distance_km !== null,
+            'photos' => $positions->count() >= self::MIN_PHOTOS,
+            'photos.front' => $positions->contains('front'),
+            'photos.back' => $positions->contains('back'),
+            'photos.side' => $positions->contains('side'),
+            'photos.interior' => $positions->contains('interior') || $positions->contains('bucket'),
+            'year' => $car?->date_mise_en_production !== null,
+            'immatriculation' => ! empty($car?->immatriculation),
+            'carte_grise' => ! empty($car?->numero_carte_grise) && ! empty($car?->car_docs),
+            'model' => $model !== null,
+            'model_km_price' => $model === null || RentalPricing::kmPrice($model) !== null,
+        ];
+        foreach (self::REQUIRED_CONDITIONS as $field) {
+            $checks["conditions.{$field}"] = ! empty($conditions[$field]);
+        }
+
+        return array_keys(array_filter($checks, fn (bool $ok) => ! $ok));
+    }
+
+    private function assertComplete(RentalListing $listing): void
+    {
+        if ($missing = $this->missing($listing)) {
+            throw new RentalRefused('Annonce incomplète', 422, ['missing' => $missing]);
+        }
+    }
+
+    private function sendToReview(RentalListing $listing): void
+    {
+        $listing->fill([
+            'status' => RentalListing::PENDING_REVIEW,
+            'submitted_at' => now(),
+            'reviewed_by' => null,
+            'reviewed_at' => null,
+            'rejection_reason' => null,
+            'decision_notified_at' => null,
+        ])->save();
+    }
+
+    /** Change le statut sous verrou, seulement depuis un des statuts attendus. */
+    private function transition(RentalListing $listing, array $from, string $refusal, callable $apply): RentalListing
+    {
+        return DB::transaction(function () use ($listing, $from, $refusal, $apply) {
+            $listing = RentalListing::whereKey($listing->id)->lockForUpdate()->firstOrFail();
+            if (! in_array($listing->status, $from, true)) {
+                throw new RentalRefused($refusal);
+            }
+            $apply($listing);
+
+            return $listing->fresh();
+        });
+    }
+
+    private function checkDurations(RentalListing $listing): void
+    {
+        if ($listing->max_days !== null && $listing->max_days < $listing->min_days) {
+            throw new RentalRefused('La durée maximale doit être au moins égale à la durée minimale', 422);
+        }
+    }
+
+    private function photosChanged(RentalListing $listing, array $photos): bool
+    {
+        $current = $listing->photos()->get()->map(fn ($photo) => [$photo->url, $photo->position])->all();
+
+        return $current !== array_map(fn ($photo) => [$photo['url'], $photo['position']], array_values($photos));
+    }
+
+    private function replacePhotos(RentalListing $listing, array $photos): void
+    {
+        $listing->photos()->delete();
+        foreach (array_values($photos) as $order => $photo) {
+            $listing->photos()->create(['url' => $photo['url'], 'position' => $photo['position'], 'sort_order' => $order]);
+        }
+    }
+}

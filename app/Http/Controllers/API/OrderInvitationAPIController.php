@@ -4,6 +4,7 @@ namespace App\Http\Controllers\API;
 
 use App\Http\Requests\API\CreateOrderInvitationAPIRequest;
 use App\Http\Requests\API\UpdateOrderInvitationAPIRequest;
+use App\Models\Driver;
 use App\Models\OrderInvitation;
 use App\Models\Order;
 use App\Models\RoutePoint;
@@ -15,7 +16,9 @@ use Illuminate\Support\Collection;
 use App\Models\CustomerNotification;
 use App\Events\CustomerNotificationCreated;
 use App\Events\OrderInvitationCancelled;
+use App\Rentals\RentalAvailability;
 use App\Services\DriverAssignmentService;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -162,34 +165,18 @@ class OrderInvitationAPIController extends AppBaseController
         }
 
         if($orderInvitation->is_waiting_acceptation){
-            $orderInvitation->is_waiting_acceptation = false;
-            $orderInvitation->acceptation_time = now();
-            $orderInvitation->latitude = $request->input('latitude');
-            $orderInvitation->longitude = $request->input('longitude');
-            $orderInvitation->save();
+            $refusal = $this->assignOrder($orderInvitation, $cdriver, $request);
 
-            // TODO Vérifier s'il y a d'autres invitations et marquer comme rejeter
-            OrderInvitation::cancelWaiting(
-                OrderInvitation::where('order_id', $orderInvitation->order_id),
-                OrderInvitationCancelled::TAKEN_BY_ANOTHER_DRIVER,
-                ['rejection_time' => now()]
-            );
+            if($refusal !== null){
+                $this->relaunchLookupIfNoPendingInvitation($orderInvitation->order_id);
+
+                return $this->sendError($refusal, 400);
+            }
 
             /** @var Order $order */
             $order = $orderInvitation->getOrderAttribute();
 
             if($order != null){
-
-                $order->update(
-                    [
-                        "driver_id" => $orderInvitation->driver_id,
-                        "status" => Order::PERFORMER_FOUND,
-                        "acceptation_time" => now()
-                    ]
-                );
-
-                // Register order history
-                $order->newOrderHistory(Order::PERFORMER_FOUND, $cdriver->table, $cdriver->id);
 
                 //Send notification to customer
                 $title = "Course #".$orderInvitation->order_id." a été attribuée";
@@ -253,6 +240,56 @@ class OrderInvitationAPIController extends AppBaseController
         }else{
             return $this->sendError('Affectation déjà traitée', 400);
         }
+    }
+
+    /**
+     * Attribue la commande au chauffeur, ou renvoie le motif du refus. Le verrou du chauffeur est aussi pris par la
+     * réservation d'un véhicule : une course et une location acceptées au même moment ne passent jamais toutes les deux.
+     * Verrous dans l'ordre chauffeur, commande, invitation.
+     */
+    private function assignOrder(OrderInvitation $orderInvitation, $cdriver, Request $request): ?string
+    {
+        return DB::transaction(function () use ($orderInvitation, $cdriver, $request) {
+            Driver::whereKey($cdriver->id)->lockForUpdate()->first();
+            /** @var Order|null $order */
+            $order = Order::whereKey($orderInvitation->order_id)->lockForUpdate()->first();
+
+            // Prise par un autre chauffeur pendant l'attente des verrous
+            if (! $orderInvitation->refresh()->is_waiting_acceptation) {
+                return 'Affectation déjà traitée';
+            }
+
+            $orderInvitation->is_waiting_acceptation = false;
+            $orderInvitation->latitude = $request->input('latitude');
+            $orderInvitation->longitude = $request->input('longitude');
+
+            if ($order && app(RentalAvailability::class)->orderConflictsWithRental($order, $cdriver->id)) {
+                $orderInvitation->rejection_time = now();
+                $orderInvitation->save();
+
+                return 'Vous avez une location sur ces dates';
+            }
+
+            $orderInvitation->acceptation_time = now();
+            $orderInvitation->save();
+
+            OrderInvitation::cancelWaiting(
+                OrderInvitation::where('order_id', $orderInvitation->order_id),
+                OrderInvitationCancelled::TAKEN_BY_ANOTHER_DRIVER,
+                ['rejection_time' => now()]
+            );
+
+            if ($order) {
+                $order->update([
+                    "driver_id" => $orderInvitation->driver_id,
+                    "status" => Order::PERFORMER_FOUND,
+                    "acceptation_time" => now()
+                ]);
+                $order->newOrderHistory(Order::PERFORMER_FOUND, $cdriver->table, $cdriver->id);
+            }
+
+            return null;
+        });
     }
 
     public function  refuse($id, Request $request){

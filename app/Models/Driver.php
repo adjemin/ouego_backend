@@ -181,7 +181,7 @@ class Driver extends Authenticatable  implements JWTSubject
     }
 
     //Credit
-    public function creditBalance($amount, $orderId=null){
+    public function creditBalance($amount, $orderId=null, ?int $rentalId=null){
         $this->applyBalanceDelta($amount);
 
         //Create Transaction
@@ -193,12 +193,13 @@ class Driver extends Authenticatable  implements JWTSubject
             'currency_code' => 'XOF',
             'amount' => $amount,
             'is_in' => true,
-            'order_id' => $orderId
+            'order_id' => $orderId,
+            'rental_id' => $rentalId
         ]);
     }
 
 
-    public function debitBalance($amount, $orderId=null){
+    public function debitBalance($amount, $orderId=null, ?int $rentalId=null){
         $this->applyBalanceDelta(-$amount);
 
         //Create Transaction
@@ -210,7 +211,8 @@ class Driver extends Authenticatable  implements JWTSubject
             'currency_code' => 'XOF',
             'amount' => $amount,
             'is_in' => false,
-            'order_id' => $orderId
+            'order_id' => $orderId,
+            'rental_id' => $rentalId
         ]);
     }
 

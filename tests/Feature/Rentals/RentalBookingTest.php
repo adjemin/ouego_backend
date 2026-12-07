@@ -1,0 +1,209 @@
+<?php
+
+namespace Tests\Feature\Rentals;
+
+use App\Models\Customer;
+use App\Models\Invoice;
+use App\Models\Rental;
+use App\Models\RentalListing;
+use App\Models\Setting;
+use Carbon\Carbon;
+use Illuminate\Support\Facades\Http;
+use Tests\Support\CreatesRentals;
+use Tests\Support\FakePaymentGateway;
+use Tests\TestCase;
+
+class RentalBookingTest extends TestCase
+{
+    use CreatesRentals;
+
+    private FakePaymentGateway $gateway;
+
+    private Customer $customer;
+
+    private RentalListing $listing;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        Carbon::setTestNow('2026-12-09 10:00:00');
+        $this->gateway = $this->openMarketplace();
+        $this->customer = $this->rentalCustomer();
+        $this->listing = $this->listing(['turnaround_days' => 2]);
+    }
+
+    /** @test */
+    public function a_customer_books_a_vehicle()
+    {
+        $this->fakeGoogle(12);
+
+        $id = $this->book($this->listing, $this->customer, ['total_amount' => 1, 'unit_price' => 1])->assertOk()
+            ->assertJsonPath('data.status', 'PAYMENT_PENDING')
+            ->assertJsonPath('data.total_amount', 174000)
+            ->json('data.id');
+
+        $rental = Rental::findOrFail($id);
+        $this->assertSame([174000, 5000, 169000, 50000], [$rental->total_amount, $rental->commission_amount, $rental->driver_amount, $rental->unit_price]);
+        $this->assertSame('2026-12-19', $rental->blocked_until->toDateString());
+        $this->assertSame('2026-12-09 10:30:00', $rental->payment_expires_at->toDateTimeString());
+        $this->assertSame($this->listing->conditions, $rental->conditions_snapshot);
+        $this->assertSame($this->customer->id, $rental->customer_id);
+        $this->assertSame([Rental::PAYMENT_PENDING], $rental->histories->pluck('status')->all());
+
+        $invoice = $rental->invoice;
+        $this->assertSame(['rentals', null, Invoice::UNPAID], [$invoice->order_source, $invoice->order_id, $invoice->status]);
+        $this->assertEquals([174000, 169000, 5000], [$invoice->total, $invoice->driver_due, $invoice->service_due]);
+    }
+
+    /** @test */
+    public function later_changes_do_not_alter_the_rental()
+    {
+        $this->fakeGoogle(12);
+        $rental = Rental::findOrFail($this->book($this->listing, $this->customer)->json('data.id'));
+        $before = $rental->getAttributes();
+
+        $this->listing->update(['day_price' => 90000, 'conditions' => ['fuel' => 'included'], 'turnaround_days' => 5]);
+        Setting::updateOrCreate(['name' => 'LOCATION_COMMISSION_OUEGO'], ['value' => '9000']);
+
+        $this->assertSame($before, $rental->fresh()->getAttributes());
+    }
+
+    /** @test */
+    public function a_different_expected_total_returns_409()
+    {
+        $this->fakeGoogle(12);
+
+        $this->book($this->listing, $this->customer, ['expected_total' => 170000])
+            ->assertStatus(409)->assertJsonPath('data.total_amount', 174000);
+        $this->assertSame(0, Rental::count());
+    }
+
+    /**
+     * @test
+     * @dataProvider invalidInput
+     */
+    public function invalid_bookings_are_rejected(array $data)
+    {
+        $this->fakeGoogle(12);
+
+        $this->book($this->listing, $this->customer, $data)->assertStatus(422);
+        $this->assertSame(0, Rental::count());
+    }
+
+    public static function invalidInput(): array
+    {
+        return [
+            'conditions non acceptées' => [['accept_conditions' => false]],
+            'plus de 7 jours' => [['end_date' => '2026-12-22']],
+            'date passée' => [['start_date' => '2026-12-08', 'end_date' => '2026-12-09']],
+            'sans adresse' => [['site_address' => '']],
+            'sans total affiché' => [['expected_total' => null]],
+        ];
+    }
+
+    /** @test */
+    public function driver_expenses_must_be_accepted_out_of_the_city()
+    {
+        $this->fakeGoogle(12, 'Yamoussoukro');
+        Setting::updateOrCreate(['name' => 'RENTAL_DRIVER_EXPENSES_PER_DAY'], ['value' => '10000']);
+        $site = ['latitude' => 5.30 + 40 / 110.6, 'longitude' => -4.00];
+
+        $this->book($this->listing, $this->customer, $site)->assertStatus(400)
+            ->assertJsonPath('message', 'Vous devez accepter de payer la nourriture et le logement du chauffeur');
+        $id = $this->book($this->listing, $this->customer, $site + ['accept_driver_expenses' => true])->assertOk()->json('data.id');
+
+        $rental = Rental::find($id);
+        $this->assertSame([true, 10000, 'Yamoussoukro'], [$rental->is_out_of_city, $rental->driver_expenses_per_day, $rental->site_city]);
+    }
+
+    /** @test */
+    public function the_listing_limits_are_enforced()
+    {
+        $this->fakeGoogle(12);
+
+        $this->book($this->listing(['min_days' => 4]), $this->customer)->assertStatus(400);
+        $this->book($this->listing(['max_days' => 2]), $this->customer)->assertStatus(400);
+        $this->book($this->listing(['max_distance_km' => 2]), $this->customer)->assertStatus(400);
+        $this->book($this->listing(['status' => RentalListing::SUSPENDED]), $this->customer)->assertNotFound();
+        $this->assertSame(0, Rental::count());
+    }
+
+    /** @test */
+    public function a_customer_has_at_most_three_pending_requests()
+    {
+        $this->fakeGoogle(12);
+        $this->rental(Rental::PAYMENT_PENDING, ['customer_id' => $this->customer->id]);
+        $this->rental(Rental::REQUESTED, ['customer_id' => $this->customer->id]);
+        $this->rental(Rental::CONFIRMED, ['customer_id' => $this->customer->id]);
+
+        $this->book($this->listing, $this->customer)->assertOk();
+        $this->book($this->listing(), $this->customer)->assertStatus(400)
+            ->assertJsonPath('message', 'Vous avez déjà 3 demandes en attente');
+    }
+
+    /** @test */
+    public function a_driver_cannot_book_his_own_vehicle()
+    {
+        $this->fakeGoogle(12);
+        $listing = $this->listing(['driver_id' => $this->rentalDriver(['phone' => '0700000901'])->id]);
+
+        $this->book($listing, $this->rentalCustomer(['phone' => '+225 07 00 00 09 01']))->assertStatus(400)
+            ->assertJsonPath('message', 'Vous ne pouvez pas réserver votre propre véhicule');
+    }
+
+    /** @test */
+    public function taken_dates_return_409()
+    {
+        $this->fakeGoogle(12);
+        $this->rental(Rental::REQUESTED, ['rental_listing_id' => $this->listing->id, 'start_date' => '2026-12-17', 'end_date' => '2026-12-18']);
+
+        $this->book($this->listing, $this->customer)->assertStatus(409)
+            ->assertJsonPath('message', "Ce véhicule n'est plus disponible à ces dates");
+    }
+
+    /** @test */
+    public function a_total_above_the_operator_limit_is_refused()
+    {
+        $this->fakeGoogle(12);
+        $this->gateway->maxAmount = 173999;
+
+        $this->book($this->listing, $this->customer)->assertStatus(400);
+        $this->gateway->configured = false;
+        $this->book($this->listing, $this->customer)->assertStatus(503);
+        $this->assertSame(0, Rental::count());
+    }
+
+    /** @test */
+    public function booking_is_impossible_without_a_road_distance()
+    {
+        Http::fake(['*' => Http::response('', 500)]);
+
+        $this->book($this->listing, $this->customer)->assertStatus(503);
+        $this->assertSame(0, Rental::count());
+    }
+
+    /** @test */
+    public function a_listing_edited_while_the_price_was_computed_is_refused()
+    {
+        $listing = $this->listing;
+        // Le point de départ change pendant l'appel à Google : la distance calculée n'est plus la bonne
+        Http::fake(function () use ($listing) {
+            RentalListing::whereKey($listing->id)->update(['departure_latitude' => 5.5, 'revision' => 2]);
+
+            return Http::response(['status' => 'OK', 'rows' => [['elements' => [['status' => 'OK', 'distance' => ['value' => 12000]]]]]]);
+        });
+
+        $this->book($listing, $this->customer)->assertStatus(409);
+        $this->assertSame(0, Rental::count());
+    }
+
+    /** @test */
+    public function nothing_can_be_booked_while_the_marketplace_is_closed()
+    {
+        $this->fakeGoogle(12);
+        Setting::updateOrCreate(['name' => 'RENTAL_MARKETPLACE_ENABLED'], ['value' => '0']);
+
+        $this->book($this->listing, $this->customer)->assertForbidden();
+    }
+}

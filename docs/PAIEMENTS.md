@@ -1,13 +1,14 @@
 # Paiements en ligne — mise en service et exploitation
 
-OUEGO encaisse en ligne par **un opérateur actif à la fois** (aujourd'hui Jèko). Deux parcours l'utilisent :
+OUEGO encaisse en ligne par **un opérateur actif à la fois** (aujourd'hui Jèko). Trois parcours l'utilisent :
 
 | Parcours | Endpoint | Effet du paiement réussi |
 |---|---|---|
 | Commande payée en ligne | `PUT /api/v1/orders/{id}/pay` `{payment_method}` | facture `PAID`, puis recherche de chauffeur |
 | Recharge du portefeuille chauffeur | `POST /api/v1/drivers/transactions/balance/deposit` `{amount, payment_method}` | transaction `SUCCESSFUL`, solde crédité |
+| Location d'un véhicule (§10) | `PUT /api/v1/rentals/{id}/pay` `{payment_method}` | facture `PAID`, puis demande envoyée au chauffeur |
 
-Les deux renvoient un `Payment` avec `payment_url` : l'app ouvre cette page, le client paie chez l'opérateur, puis
+Tous renvoient un `Payment` avec `payment_url` : l'app ouvre cette page, le client paie chez l'opérateur, puis
 il revient dans l'app par `payments/return/{reference}/{success|error}`. Ce retour **ne prouve rien** : seuls
 le webhook signé et la relecture du statut chez l'opérateur changent l'état d'un paiement.
 
@@ -100,6 +101,7 @@ webhook, rattachés par leur référence (`WD-…-n`, `RF-…-n`).
   5. retraits chauffeur : re-crédite les retraits `REJECTED` / `CANCELLED` non encore re-crédités, notifie les
      retraits validés (`APPROVED`) par le dashboard, envoie ceux dont l'essai est dû, relit ceux en
      `PROCESSING` (§9).
+- `rentals:process` tourne aussi **chaque minute** : échéances, remboursements et versements des locations (§10).
 - Les jobs `ProcessRefund` et `ProcessWithdrawal` passent par la file `database` : le service **worker**
   (`php artisan queue:work`) doit tourner. S'il est arrêté, `payments:reconcile` relance les remboursements et
   les retraits en attente.
@@ -302,3 +304,63 @@ transfert » (et `last_error` le signale) : retrouver le transfert dans le Dashb
 Le magasin `JEKO_STORE_ID` paie **à la fois** les remboursements (§6) et les retraits chauffeur, et supporte les
 frais de transfert. Un solde insuffisant fait échouer les deux : surveiller le solde et l'alimenter avant que des
 retraits ne passent `FAILED`.
+
+## 10. Locations par annonces
+
+La facture d'une location a `order_source = 'rentals'`, un `rental_id` et **`order_id` vide** : elle n'est jamais prise
+pour celle d'une commande. Le client a 30 min pour lancer le paiement, puis le chauffeur a 2 h pour répondre.
+
+### Argent
+
+| Cas | Remboursé au client | Portefeuille du chauffeur |
+|---|---|---|
+| Location terminée | 0 | total − commission, 24 h après la fin |
+| Refus, 2 h sans réponse, véhicule jamais livré | 100 % | 0 |
+| Client, plus de 48 h avant le début | 100 % | 0 |
+| Client, 48 h ou moins avant le début | livraison + 70 % de la location | 30 % − commission, 24 h après |
+| Chauffeur, après avoir accepté | 100 % | − `RENTAL_DRIVER_CANCEL_PENALTY` |
+
+Le remboursement suit le §6 (`payment_refunds`). S'il est partiel, la facture reste `PAID`. Les versements sont dans
+`rental_payouts` : `PENDING` → `PAID`, ou `HELD` (bloqué) et `CANCELLED` depuis le dashboard. Un versement bloqué n'est
+jamais crédité tant qu'un super-admin ne le débloque pas.
+
+### Alertes (`critical`)
+
+- « Location : véhicule non livré le premier jour » : appeler le chauffeur et le client. Sans action, la réservation est
+  annulée et remboursée à la fin des dates.
+- « Location : retour non déclaré » : vérifier avec le client avant le versement, dû 24 h plus tard.
+
+### Settings
+
+| Setting | Départ | Effet |
+|---|---|---|
+| `RENTAL_MARKETPLACE_ENABLED` | `0` | `1` ouvre le parcours aux clients |
+| `LOCATION_COMMISSION_OUEGO` | existant | commission fixe, figée à la réservation |
+| `RENTAL_DRIVER_CANCEL_PENALTY` | `5000` | `0` : aucune pénalité |
+| `RENTAL_SAME_CITY_RADIUS_KM` | `30` | en dessous, toujours la même ville |
+| `RENTAL_DRIVER_EXPENSES_PER_DAY` | vide | montant indicatif des frais du chauffeur dans une autre ville |
+
+Le seeder ne couvre que les bases neuves. En production :
+
+```sql
+INSERT INTO settings (name, value, created_at, updated_at)
+SELECT v.name, v.value, now(), now()
+FROM (VALUES ('RENTAL_MARKETPLACE_ENABLED', '0'), ('RENTAL_DRIVER_CANCEL_PENALTY', '5000'),
+             ('RENTAL_SAME_CITY_RADIUS_KM', '30'), ('RENTAL_DRIVER_EXPENSES_PER_DAY', '')) AS v(name, value)
+WHERE NOT EXISTS (SELECT 1 FROM settings s WHERE s.name = v.name);
+```
+
+### Mise en service, dans l'ordre
+
+1. Vérifier que la base accepte l'extension : `SELECT * FROM pg_available_extensions WHERE name = 'btree_gist';` doit
+   renvoyer une ligne. Sinon, la migration échoue.
+2. Déployer l'API (api, worker, cron) avec ses migrations, parcours fermé, puis créer les settings ci-dessus.
+3. Déployer le dashboard.
+4. Renseigner le prix au km de chaque modèle de véhicule : sans lui, une annonce ne peut pas être soumise.
+5. `php artisan rentals:invite-drivers --dry-run`, puis sans l'option : un brouillon par véhicule et une notification
+   par chauffeur. À lancer quand l'app chauffeur sait afficher les annonces.
+6. Valider les annonces dans le dashboard.
+7. Publier les apps mobiles, puis passer `RENTAL_MARKETPLACE_ENABLED` à `1`. Effet en 5 minutes au plus. À partir de là,
+   les anciennes versions de l'app ne peuvent plus créer de location de 7 jours ou moins.
+
+Remettre `0` ferme la recherche et les nouvelles réservations ; celles en cours vont à leur terme.
