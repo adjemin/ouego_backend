@@ -28,6 +28,7 @@ class RentalConcurrencyTest extends TestCase
         $book = fn (Customer $customer) => fn () => app(RentalBooking::class)->create($customer, $listing, [
             'start_date' => '2026-12-15', 'end_date' => '2026-12-17', 'shift' => 'day', 'site_address' => 'Cocody',
             'latitude' => 5.36, 'longitude' => -3.98, 'accept_driver_expenses' => false, 'expected_total' => 174000,
+            'listing_revision' => $listing->revision,
         ])->status;
 
         $results = $this->race($book($this->rentalCustomer()), $book($this->rentalCustomer()));

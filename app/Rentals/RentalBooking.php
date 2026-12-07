@@ -43,7 +43,7 @@ class RentalBooking
 
     /**
      * @param  array{start_date: string, end_date: string, shift: string, site_address: string, latitude: float,
-     *     longitude: float, accept_driver_expenses?: bool, expected_total: int}  $data
+     *     longitude: float, accept_driver_expenses?: bool, expected_total: int, listing_revision: int}  $data
      *
      * @throws RentalRefused
      * @throws \App\Payments\Exceptions\PaymentProviderUnavailable
@@ -54,6 +54,9 @@ class RentalBooking
         $end = Carbon::parse($data['end_date']);
         [$latitude, $longitude] = [(float) $data['latitude'], (float) $data['longitude']];
 
+        if ((int) $data['listing_revision'] !== $listing->revision) {
+            throw $this->listingChanged();
+        }
         $this->assertBookable($customer, $listing, RentalPricing::days($start, $end), $latitude, $longitude);
 
         // Google est appelé avant la transaction : aucun verrou n'attend le réseau
@@ -68,7 +71,7 @@ class RentalBooking
                 // L'offre a été calculée sur cette version de l'annonce
                 $current = RentalListing::visible()->whereKey($listing->id)->sharedLock()->first();
                 if ($current?->revision !== $listing->revision) {
-                    throw new RentalRefused("L'annonce vient d'être modifiée, ouvrez-la à nouveau", 409);
+                    throw $this->listingChanged();
                 }
                 if (Rental::where('customer_id', $customer->id)->whereIn('status', Rental::AWAITING)->count() >= self::MAX_AWAITING) {
                     throw new RentalRefused('Vous avez déjà 3 demandes en attente');
@@ -268,6 +271,11 @@ class RentalBooking
         $normalize = fn (?string $phone) => PhoneNumber::normalizeCi((string) $phone) ?? preg_replace('/\D/', '', (string) $phone);
 
         return $normalize($a) !== '' && $normalize($a) === $normalize($b);
+    }
+
+    private function listingChanged(): RentalRefused
+    {
+        return new RentalRefused("L'annonce vient d'être modifiée, ouvrez-la à nouveau", 409);
     }
 
     private function unavailable(): RentalRefused

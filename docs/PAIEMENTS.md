@@ -322,7 +322,11 @@ pour celle d'une commande. Le client a 30 min pour lancer le paiement, puis le c
 
 Le remboursement suit le §6 (`payment_refunds`). S'il est partiel, la facture reste `PAID`. Les versements sont dans
 `rental_payouts` : `PENDING` → `PAID`, ou `HELD` (bloqué) et `CANCELLED` depuis le dashboard. Un versement bloqué n'est
-jamais crédité tant qu'un super-admin ne le débloque pas.
+jamais crédité tant qu'un super-admin ne le débloque pas. Si la commission couvre tout le prix, il n'y a pas de versement :
+la location est clôturée au même moment.
+
+Dès la livraison déclarée et tant que le chauffeur n'est pas payé, un super-admin peut annuler la location et rembourser le
+client à 100 % depuis le dashboard (véhicule déclaré livré mais jamais venu, par exemple).
 
 ### Alertes (`critical`)
 

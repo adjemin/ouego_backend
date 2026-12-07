@@ -48,6 +48,7 @@ class RideAndRentalConcurrencyTest extends TestCase
                 return app(RentalBooking::class)->create($customer, $listing, [
                     'start_date' => '2026-12-09', 'end_date' => '2026-12-09', 'shift' => 'day', 'site_address' => 'Cocody',
                     'latitude' => 5.36, 'longitude' => -3.98, 'expected_total' => 74000,
+                    'listing_revision' => $listing->revision,
                 ])->status;
             },
             function () use ($first, $driver, $invitation) {

@@ -79,6 +79,23 @@ class RentalBookingTest extends TestCase
         $this->assertSame(0, Rental::count());
     }
 
+    /** @test */
+    public function conditions_changed_since_the_page_was_opened_return_409()
+    {
+        $this->fakeGoogle(12);
+        $seen = $this->listing->revision;
+        $this->actingAs($this->listing->driver, 'api-drivers')->putJson("/api/v1/drivers/rental-listings/{$this->listing->id}", [
+            'conditions' => ['deposit_amount' => 500000] + $this->listing->conditions,
+        ])->assertOk()->assertJsonPath('data.status', RentalListing::PUBLISHED);
+
+        // Même prix : seule la version de l'annonce trahit le changement
+        $this->book($this->listing, $this->customer, ['listing_revision' => $seen])->assertStatus(409)
+            ->assertJsonPath('message', "L'annonce vient d'être modifiée, ouvrez-la à nouveau");
+        $this->assertSame(0, Rental::count());
+
+        $this->book($this->listing, $this->customer)->assertOk()->assertJsonPath('data.conditions.deposit_amount', 500000);
+    }
+
     /**
      * @test
      * @dataProvider invalidInput
@@ -99,6 +116,7 @@ class RentalBookingTest extends TestCase
             'date passée' => [['start_date' => '2026-12-08', 'end_date' => '2026-12-09']],
             'sans adresse' => [['site_address' => '']],
             'sans total affiché' => [['expected_total' => null]],
+            'sans version affichée' => [['listing_revision' => null]],
         ];
     }
 

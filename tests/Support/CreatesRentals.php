@@ -150,6 +150,7 @@ trait CreatesRentals
             'longitude' => -3.98,
             'accept_conditions' => true,
             'expected_total' => 174000,
+            'listing_revision' => $listing->fresh()->revision,
         ]);
     }
 

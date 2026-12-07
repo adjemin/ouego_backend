@@ -44,6 +44,7 @@ class Rental extends Model
         'payment_expires_at', 'payment_id', 'respond_by', 'confirmed_at', 'designated_driver_name',
         'designated_driver_phone', 'delivered_at', 'received_at', 'returned_at', 'finished_at', 'cancelled_at',
         'cancelled_by', 'cancel_reason', 'refund_amount', 'cancel_notified_at', 'no_show_alerted_at',
+        'delivery_reminded_at',
     ];
 
     protected $casts = [
@@ -80,6 +81,7 @@ class Rental extends Model
         'refund_amount' => 'integer',
         'cancel_notified_at' => 'datetime',
         'no_show_alerted_at' => 'datetime',
+        'delivery_reminded_at' => 'datetime',
     ];
 
     public static function generateReference(): string
@@ -123,6 +125,12 @@ class Rental extends Model
     public function invoice(): HasOne
     {
         return $this->hasOne(Invoice::class);
+    }
+
+    /** Paiement réussi ; vide tant que le client n'a pas payé. */
+    public function payment(): BelongsTo
+    {
+        return $this->belongsTo(Payment::class);
     }
 
     public function photos(): HasMany

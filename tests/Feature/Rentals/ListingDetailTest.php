@@ -39,6 +39,7 @@ class ListingDetailTest extends TestCase
         $this->detail($listing)->assertOk()
             ->assertJsonCount(4, 'data.photos')
             ->assertJsonPath('data.description', 'Camion récent')
+            ->assertJsonPath('data.revision', $listing->revision)
             ->assertJsonPath('data.refused_products', ['ciment'])
             ->assertJsonPath('data.conditions.fuel', 'customer')
             ->assertJsonPath('data.is_available', true)

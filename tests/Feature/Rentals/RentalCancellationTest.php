@@ -34,7 +34,15 @@ class RentalCancellationTest extends TestCase
 
     private function byCustomer(Rental $rental, array $data = []): TestResponse
     {
-        return $this->actingAs($rental->customer, 'api-customers')->putJson("/api/v1/rentals/{$rental->id}/cancel", $data);
+        return $this->actingAs($rental->customer, 'api-customers')
+            ->putJson("/api/v1/rentals/{$rental->id}/cancel", $data + ['expected_refund' => $this->shownRefund($rental) ?? 0]);
+    }
+
+    /** Montant que l'app affiche avant de demander confirmation. */
+    private function shownRefund(Rental $rental): ?int
+    {
+        return $this->actingAs($rental->customer, 'api-customers')->getJson("/api/v1/rentals/{$rental->id}")
+            ->assertOk()->assertJsonStructure(['data' => ['cancellation_refund']])->json('data.cancellation_refund');
     }
 
     private function byDriver(Rental $rental, string $action = 'cancel', array $data = []): TestResponse
@@ -80,6 +88,42 @@ class RentalCancellationTest extends TestCase
             'chauffeur annule' => ['driver', Rental::CONFIRMED, '2026-12-25 10:00:00', 174000, 0, 5000],
             'chauffeur annule après le premier jour' => ['driver', Rental::CONFIRMED, '2027-01-11 10:00:00', 174000, 0, 5000],
         ];
+    }
+
+    /** @test */
+    public function a_refund_that_changed_since_it_was_shown_returns_409()
+    {
+        Carbon::setTestNow('2027-01-09 10:00:00');
+        $rental = $this->paidRental(Rental::REQUESTED);
+        $shown = $this->shownRefund($rental);
+        $this->assertSame(174000, $shown);
+
+        // Le chauffeur accepte pendant que le client confirme son annulation
+        $rental->update(['status' => Rental::CONFIRMED]);
+        $this->byCustomer($rental, ['expected_refund' => $shown])->assertStatus(409)
+            ->assertJsonPath('data.cancellation_refund', 129000);
+        $this->assertSame([Rental::CONFIRMED, null], [$rental->fresh()->status, $rental->fresh()->refund_amount]);
+        $this->assertSame(0, PaymentRefund::count() + RentalPayout::count());
+
+        $this->byCustomer($rental, ['expected_refund' => 129000])->assertOk();
+        $this->assertSame(129000, (int) PaymentRefund::sole()->amount);
+    }
+
+    /** @test */
+    public function the_customer_must_send_the_refund_shown()
+    {
+        $rental = $this->paidRental(Rental::CONFIRMED);
+
+        $this->byCustomer($rental, ['expected_refund' => null])->assertStatus(422);
+        $this->assertSame(Rental::CONFIRMED, $rental->fresh()->status);
+    }
+
+    /** @test */
+    public function no_refund_is_shown_once_the_rental_cannot_be_cancelled()
+    {
+        foreach ([Rental::ONGOING, Rental::FINISHED, Rental::CLOSED, Rental::CANCELLED] as $status) {
+            $this->assertNull($this->shownRefund($this->paidRental($status)));
+        }
     }
 
     /** @test */
@@ -235,7 +279,7 @@ class RentalCancellationTest extends TestCase
     {
         $rental = $this->paidRental(Rental::CONFIRMED);
 
-        $this->actingAs($this->rentalCustomer(), 'api-customers')->putJson("/api/v1/rentals/{$rental->id}/cancel")->assertNotFound();
+        $this->actingAs($this->rentalCustomer(), 'api-customers')->putJson("/api/v1/rentals/{$rental->id}/cancel", ['expected_refund' => 174000])->assertNotFound();
         foreach (['cancel', 'refuse'] as $action) {
             $this->actingAs($this->rentalDriver(), 'api-drivers')->putJson("/api/v1/drivers/rentals/{$rental->id}/{$action}")->assertNotFound();
         }

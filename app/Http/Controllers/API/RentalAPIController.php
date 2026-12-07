@@ -3,7 +3,7 @@
 namespace App\Http\Controllers\API;
 
 use App\Http\Controllers\AppBaseController;
-use App\Http\Requests\API\CancelRentalRequest;
+use App\Http\Requests\API\CancelOwnRentalRequest;
 use App\Http\Requests\API\CreateRentalRequest;
 use App\Http\Resources\Rentals\CustomerRentalResource;
 use App\Models\Rental;
@@ -78,10 +78,11 @@ class RentalAPIController extends AppBaseController
         return $this->sendResponse($payment->toArray(), 'Paiement enregistré avec succès');
     }
 
-    public function cancel($id, CancelRentalRequest $request, RentalCancellation $cancellation): JsonResponse
+    public function cancel($id, CancelOwnRentalRequest $request, RentalCancellation $cancellation): JsonResponse
     {
         $rental = $cancellation->cancel(
             $this->own($id), 'customer', auth('api-customers')->id(), $request->validated('reason') ?? 'Annulée par le client',
+            (int) $request->validated('expected_refund'),
         );
 
         return $this->respond($rental, 'Réservation annulée');

@@ -13,6 +13,8 @@ class CreateRentalRequest extends RentalNeedRequest
             'accept_driver_expenses' => ['nullable', 'boolean'],
             // Total affiché par l'app, pour comparaison seulement
             'expected_total' => ['required', 'integer'],
+            // Version de l'annonce affichée : le client n'accepte que les conditions qu'il a lues
+            'listing_revision' => ['required', 'integer'],
         ];
     }
 

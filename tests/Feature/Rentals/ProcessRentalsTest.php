@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Rentals;
 
+use App\Jobs\SendSms;
 use App\Models\CustomerNotification;
 use App\Models\DriverNotification;
 use App\Models\Invoice;
@@ -13,6 +14,7 @@ use App\Models\RentalListing;
 use App\Models\RentalPayout;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Queue;
 use Tests\Support\CreatesRentals;
 use Tests\TestCase;
 
@@ -114,6 +116,83 @@ class ProcessRentalsTest extends TestCase
 
         $this->process('2027-01-13 00:00:00');
         $this->assertSame([Rental::CANCELLED, 174000], [$rental->fresh()->status, $rental->fresh()->refund_amount]);
+        $this->assertSame(174000, (int) PaymentRefund::sole()->amount);
+        $this->assertSame(0, RentalPayout::count());
+    }
+
+    /**
+     * @test
+     * @testWith ["day", "18:00:00", "13/01 à 00h00"]
+     *           ["double", "18:00:00", "13/01 à 07h00"]
+     *           ["night", "22:00:00", "13/01 à 07h00"]
+     */
+    public function the_driver_is_reminded_to_declare_the_delivery_on_the_first_day(string $shift, string $time, string $deadline)
+    {
+        Queue::fake([SendSms::class]);
+        $rental = $this->paidRental(Rental::CONFIRMED, ['shift' => $shift]);
+        $this->paidRental(Rental::ONGOING);
+        $this->paidRental(Rental::REQUESTED, ['respond_by' => '2027-01-10 23:59:59']);
+
+        $this->process(Carbon::parse("2027-01-10 {$time}")->subMinute()->toDateTimeString());
+        $this->assertSame(0, DriverNotification::count());
+
+        $this->process("2027-01-10 {$time}");
+        $reminder = DriverNotification::sole();
+        $this->assertSame([$rental->driver_id, 'Livraison non déclarée'], [(int) $reminder->driver_id, $reminder->title]);
+        $this->assertStringContainsString($deadline, $reminder->subtitle);
+        Queue::assertPushed(SendSms::class, 1);
+
+        // Le lendemain, en même temps que l'alerte au client
+        $this->process('2027-01-11 00:00:00');
+        $this->assertSame(2, DriverNotification::where('driver_id', $rental->driver_id)->count());
+        $this->assertSame(1, CustomerNotification::where('customer_id', $rental->customer_id)->count());
+    }
+
+    /** @test */
+    public function a_one_day_rental_never_delivered_gets_the_reminder_then_only_the_cancellation()
+    {
+        Log::spy();
+        $rental = $this->paidRental(Rental::CONFIRMED, ['end_date' => '2027-01-10', 'blocked_until' => '2027-01-10']);
+
+        $this->process('2027-01-10 18:00:00');
+        $this->process('2027-01-11 00:00:00');
+
+        $this->assertSame(Rental::CANCELLED, $rental->fresh()->status);
+        $this->assertAlertedOnce($rental);
+        $this->assertSame(['Réservation annulée'], CustomerNotification::pluck('title')->all());
+        $this->assertSame(['Livraison non déclarée', 'Réservation annulée'], DriverNotification::orderBy('id')->pluck('title')->all());
+    }
+
+    /** @test */
+    public function a_rental_that_owes_nothing_to_the_driver_is_closed_24_hours_after_the_end()
+    {
+        $rental = $this->paidRental(Rental::ONGOING, ['driver_amount' => 0, 'commission_amount' => 174000]);
+        Carbon::setTestNow('2027-01-12 18:00:00');
+        $this->actingAs($rental->driver, 'api-drivers')
+            ->putJson("/api/v1/drivers/rentals/{$rental->id}/return", ['photos' => ['https://files.ouego.test/r.jpg']])->assertOk();
+
+        $this->process('2027-01-13 23:59:00');
+        $this->assertSame(Rental::FINISHED, $rental->fresh()->status);
+
+        $this->process('2027-01-14 00:00:00');
+        $this->assertSame(Rental::CLOSED, $rental->fresh()->status);
+        $this->assertSame(1, $rental->histories()->where('status', Rental::CLOSED)->count());
+        $this->assertSame(0, RentalPayout::count());
+    }
+
+    /**
+     * Annulée par le dashboard pendant la location : plus rien ne la termine ni ne la verse.
+     *
+     * @test
+     */
+    public function an_ongoing_rental_cancelled_by_an_admin_is_refunded_and_never_paid_out()
+    {
+        $rental = $this->paidRental(Rental::ONGOING);
+        $rental->update(['status' => Rental::CANCELLED, 'cancelled_by' => 'admin', 'cancelled_at' => now(), 'cancel_reason' => 'Jamais venu', 'refund_amount' => 174000]);
+
+        $this->process('2027-01-20 00:00:00');
+
+        $this->assertSame(Rental::CANCELLED, $rental->fresh()->status);
         $this->assertSame(174000, (int) PaymentRefund::sole()->amount);
         $this->assertSame(0, RentalPayout::count());
     }

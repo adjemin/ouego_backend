@@ -80,6 +80,19 @@ class RentalFulfilment
         return $rental;
     }
 
+    /** La commission couvre tout le prix : aucun versement ne clôturera la location. Même délai, pour le support. */
+    public function closeWithoutPayout(Rental $rental): Rental
+    {
+        return $this->locked($rental, function (Rental $rental) {
+            $this->assertStatus($rental, [Rental::FINISHED], "La location n'est pas terminée");
+            if ($rental->payouts()->exists() || now()->lt($this->payoutDueAt($rental))) {
+                return;
+            }
+            $rental->update(['status' => Rental::CLOSED]);
+            $rental->recordHistory(Rental::CLOSED, 'system', null, 'Aucun versement dû');
+        });
+    }
+
     /** Véhicule prêt plus tôt que prévu : il redevient réservable dès aujourd'hui. */
     public function markReady(Rental $rental): Rental
     {
@@ -94,7 +107,12 @@ class RentalFulfilment
     {
         $rental->fill(['status' => Rental::FINISHED, 'finished_at' => now()])->save();
         $rental->recordHistory(Rental::FINISHED, $actor, $actorId, $reason);
-        $this->payouts->schedule($rental, $rental->driver_amount, $rental->endsAt()->max(now())->addHours(self::PAYOUT_DELAY_HOURS));
+        $this->payouts->schedule($rental, $rental->driver_amount, $this->payoutDueAt($rental));
+    }
+
+    private function payoutDueAt(Rental $rental): Carbon
+    {
+        return $rental->endsAt()->max($rental->finished_at)->addHours(self::PAYOUT_DELAY_HOURS);
     }
 
     private function addPhotos(Rental $rental, string $kind, array $urls): void

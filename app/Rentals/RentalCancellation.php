@@ -67,15 +67,27 @@ class RentalCancellation
         ];
     }
 
-    public function cancel(Rental $rental, string $actor, ?int $actorId, string $reason): Rental
+    /** Ce que le client récupère s'il annule maintenant ; null si l'annulation n'est plus possible. */
+    public function customerRefund(Rental $rental): ?int
     {
-        return $this->close($rental, $actor, $actorId, $reason, function (Rental $locked) use ($rental, $actor) {
+        return in_array($rental->status, self::CANCELLABLE, true)
+            ? $this->collectable($rental, $this->terms($rental, 'customer', now())['refund'])
+            : null;
+    }
+
+    /** @param  int|null  $expectedRefund  montant vu par le client : s'il a changé, rien n'est annulé */
+    public function cancel(Rental $rental, string $actor, ?int $actorId, string $reason, ?int $expectedRefund = null): Rental
+    {
+        return $this->close($rental, $actor, $actorId, $reason, function (Rental $locked) use ($rental, $actor, $expectedRefund) {
             if (in_array($locked->status, [Rental::ONGOING, Rental::FINISHED], true)) {
                 throw new RentalRefused('Le véhicule est déjà livré : contactez le support');
             }
             // Une échéance dépassée ne vaut que pour le statut constaté : payée ou acceptée entre-temps, la réservation reste
             if (! in_array($locked->status, self::CANCELLABLE, true) || ($actor === 'system' && $locked->status !== $rental->status)) {
                 throw new RentalRefused('Cette réservation ne peut plus être annulée');
+            }
+            if ($expectedRefund !== null && $expectedRefund !== $refund = $this->customerRefund($locked)) {
+                throw new RentalRefused('Le montant remboursé a changé', 409, ['cancellation_refund' => $refund]);
             }
         });
     }
@@ -98,14 +110,13 @@ class RentalCancellation
 
             $terms = $this->terms($locked, $actor, now());
             $wasConfirmed = $locked->status === Rental::CONFIRMED;
-            $collected = (int) ($locked->payment_id ? Payment::whereKey($locked->payment_id)->value('amount') : 0);
 
             $locked->fill([
                 'status' => Rental::CANCELLED,
                 'cancelled_at' => now(),
                 'cancelled_by' => $actor,
                 'cancel_reason' => $reason,
-                'refund_amount' => min($terms['refund'], $collected),
+                'refund_amount' => $this->collectable($locked, $terms['refund']),
             ])->save();
             $locked->recordHistory(Rental::CANCELLED, $actor, $actorId, $reason);
 
@@ -124,6 +135,12 @@ class RentalCancellation
         $this->notifier->statusChanged($rental);
 
         return $rental;
+    }
+
+    /** Jamais plus que la somme encaissée. */
+    private function collectable(Rental $rental, int $amount): int
+    {
+        return min($amount, (int) $rental->payment?->amount);
     }
 
     /**

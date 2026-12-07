@@ -185,6 +185,8 @@ L'API vérifie, puis recalcule tout :
 - **[Proposé]** total au plus égal au plafond de l'opérateur, sinon message clair. La fiche l'indique dès l'affichage.
 
 L'app envoie le total qu'elle a affiché **pour comparaison seulement** : s'il diffère, réponse 409 avec le nouveau prix.
+**[Ajouté après relecture]** Elle envoie aussi la version de l'annonce affichée (conditions lues par le client) et, pour
+annuler, le remboursement affiché : 409 s'ils ont changé.
 
 ### Statuts
 
@@ -210,6 +212,8 @@ PAYMENT_PENDING → REQUESTED → CONFIRMED → ONGOING → FINISHED → CLOSED
 - **Réception non confirmée [Proposé]** : considérée comme faite après 24 h. Elle ne bloque pas le versement.
 - **Véhicule jamais livré [Proposé]** : dès le lendemain du jour de début, le client peut annuler et être remboursé à
   100 %, et Ouego est alerté. Sans action, la réservation est annulée et remboursée à la fin des dates.
+  **[Ajouté après relecture]** Le chauffeur reçoit un rappel le premier jour (18h00, 22h00 pour la nuit seule), puis le
+  lendemain.
 - **Retour non déclaré [Proposé]** : la location passe en `FINISHED` 24 h après sa fin, avec une alerte à Ouego.
 
 ### Annulation
@@ -236,7 +240,7 @@ PAYMENT_PENDING → REQUESTED → CONFIRMED → ONGOING → FINISHED → CLOSED
 - Le retrait vers Mobile Money est celui d'aujourd'hui.
 - **[Proposé]** Le parcours de litige arrive à l'étape 3, mais les 24 h doivent servir dès l'étape 1. Le client appelle
   le support, et un super-admin peut **bloquer** un versement, le **débloquer**, ou annuler la location et rembourser le
-  client à 100 % tant que le chauffeur n'est pas payé.
+  client à 100 % tant que le chauffeur n'est pas payé, y compris pendant la location.
 
 ## 11. API
 

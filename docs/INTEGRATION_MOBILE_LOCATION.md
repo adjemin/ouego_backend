@@ -79,6 +79,7 @@ calendrier (par défaut, celui du début). La réponse contient les champs de la
 
 ```json
 {
+  "revision": 3,
   "photos": [{ "url": "https://…/front.jpg", "position": "front" }],
   "description": "Camion révisé en novembre",
   "mileage_km": null, "min_days": 1, "max_days": null,
@@ -111,7 +112,7 @@ POST /api/v1/rentals
   "rental_listing_id": 1, "start_date": "2026-12-15", "end_date": "2026-12-17", "shift": "day",
   "site_address": "Cocody, Abidjan", "latitude": 5.36, "longitude": -3.98,
   "accept_conditions": true, "accept_driver_expenses": false,
-  "expected_total": 174000
+  "expected_total": 174000, "listing_revision": 3
 }
 ```
 
@@ -120,6 +121,8 @@ POST /api/v1/rentals
 ```json
 { "success": false, "message": "Le prix a changé", "data": { "total_amount": 180000 } }
 ```
+
+`listing_revision` est la `revision` de la fiche affichée : le client n'accepte que les conditions qu'il a lues.
 
 Afficher le nouveau prix et demander confirmation avant de renvoyer la demande. Un 409 **sans** `data` veut dire que les
 dates sont prises ou que l'annonce a été modifiée : recharger la fiche.
@@ -137,7 +140,7 @@ commande. L'event `payment.status.updated` contient `rental_id` (et `order_id` v
 |---|---|
 | `GET rentals` | Ses réservations, de la plus récente à la plus ancienne, 20 par page (`data.items`) |
 | `GET rentals/{id}` | Une réservation |
-| `PUT rentals/{id}/cancel` `{reason?}` | Annuler avant la livraison ; `refund_amount` dans la réponse |
+| `PUT rentals/{id}/cancel` `{expected_refund, reason?}` | Annuler avant la livraison ; `refund_amount` dans la réponse |
 | `PUT rentals/{id}/confirm-reception` | Confirmer la réception (faite d'office après 24 h) |
 
 ```json
@@ -154,7 +157,7 @@ commande. L'event `payment.status.updated` contient `rental_id` (et `order_id` v
   "respond_by": null, "confirmed_at": null, "delivered_at": null, "received_at": null, "returned_at": null,
   "cancelled_at": null, "cancelled_by": null, "cancel_reason": null,
   "photos": [], "created_at": "2026-12-09T10:00:00.000000Z",
-  "payment_expires_at": "2026-12-09T10:30:00.000000Z", "refund_amount": null,
+  "payment_expires_at": "2026-12-09T10:30:00.000000Z", "refund_amount": null, "cancellation_refund": 0,
   "driver": { "name": null, "phone": null }
 }
 ```
@@ -163,7 +166,15 @@ commande. L'event `payment.status.updated` contient `rental_id` (et `order_id` v
 
 **Remboursement avant la livraison.** 100 % tant que le chauffeur n'a pas accepté, ou plus de 48 h avant le premier jour
 à 00:00. Ensuite, la livraison et 70 % de la location. 100 % aussi dès le lendemain du premier jour si le véhicule n'a
-pas été livré. Demander confirmation avec le montant avant d'annuler.
+pas été livré.
+
+`cancellation_refund` est le montant rendu si le client annule maintenant (`null` : annulation impossible, contacter le
+support). Recharger la réservation, demander confirmation avec ce montant, puis le renvoyer dans `expected_refund`. S'il a
+changé entre-temps, rien n'est annulé : afficher le nouveau montant et redemander confirmation.
+
+```json
+{ "success": false, "message": "Le montant remboursé a changé", "data": { "cancellation_refund": 129000 } }
+```
 
 ---
 
@@ -236,7 +247,7 @@ masquée en attendant. **Prévenir le chauffeur avant d'enregistrer.** Les rése
 | `PUT drivers/rentals/{id}/return` `{photos: [url, …]}` | `ONGOING`, dès le dernier jour, 1 à 20 photos |
 | `PUT drivers/rentals/{id}/ready` | Après le retour : véhicule prêt avant la fin de la remise en état |
 
-La réservation a les mêmes champs que côté client, sauf `payment_expires_at`, `refund_amount` et `driver`, remplacés par :
+La réservation a les mêmes champs que côté client, sauf `payment_expires_at`, `refund_amount`, `cancellation_refund` et `driver`, remplacés par :
 
 ```json
 {
@@ -245,6 +256,9 @@ La réservation a les mêmes champs que côté client, sauf `payment_expires_at`
   "customer": { "name": "Client Location", "phone": null }
 }
 ```
+
+Livraison non déclarée : rappel au chauffeur (notification et SMS) le premier jour à 18h00, 22h00 pour la nuit seule, puis
+une notification le lendemain. Sans déclaration à la fin des dates, la location est annulée et le client remboursé.
 
 Le numéro du client apparaît à partir de `CONFIRMED`. `driver_amount` est la somme qui sera versée.
 

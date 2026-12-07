@@ -20,6 +20,7 @@ class ListingDetailResource extends ListingCardResource
         $quote = $this->offer->quote;
 
         return parent::toArray($request) + [
+            'revision' => $this->revision,
             'photos' => $this->photos->map->only(['url', 'position'])->values()->all(),
             'description' => $this->description,
             'mileage_km' => $this->mileage_km,

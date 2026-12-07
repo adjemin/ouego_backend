@@ -21,13 +21,17 @@ use Illuminate\Support\Facades\Log;
  * Échéances des locations, chaque minute :
  *  1. annule les réservations non payées ou sans réponse à temps ;
  *  2. crée les remboursements dus qui manquent (annulation du dashboard, arrêt entre deux étapes) ;
- *  3. traite les véhicules jamais livrés, les réceptions non confirmées et les retours non déclarés ;
- *  4. crédite les versements dus et non bloqués ;
+ *  3. rappelle au chauffeur de déclarer la livraison, traite les véhicules jamais livrés, les réceptions non confirmées et les retours non déclarés ;
+ *  4. crédite les versements dus et non bloqués, clôture les locations sans versement ;
  *  5. notifie les décisions prises dans le dashboard, qui n'appelle pas l'API.
  * Chaque ligne est traitée à part : une erreur n'arrête pas les autres. Relancer la commande ne change rien.
  */
 class ProcessRentals extends Command
 {
+    private const REMINDER_HOUR = 18;
+
+    private const NIGHT_REMINDER_HOUR = 22;
+
     protected $signature = 'rentals:process';
 
     protected $description = 'Traite les échéances des locations : annulations, remboursements, retours et versements';
@@ -45,6 +49,7 @@ class ProcessRentals extends Command
         );
         $this->each($this->missingRefunds(), fn (Rental $r) => $cancellation->refundIfDue($r));
 
+        $this->each($this->undeclaredDeliveries(), fn (Rental $r) => $this->claim($r, 'delivery_reminded_at') && $notifier->deliveryReminder($r));
         $this->each(
             Rental::where('status', Rental::CONFIRMED)->where('start_date', '<', today())->whereNull('no_show_alerted_at'),
             fn (Rental $r) => $this->alertNeverDelivered($r, $notifier),
@@ -65,6 +70,10 @@ class ProcessRentals extends Command
         $this->each(
             RentalPayout::where('status', RentalPayout::PENDING)->where('due_at', '<=', now()),
             fn (RentalPayout $p) => $payouts->pay($p->id),
+        );
+        $this->each(
+            Rental::where('status', Rental::FINISHED)->where('driver_amount', 0)->whereDoesntHave('payouts'),
+            fn (Rental $r) => $fulfilment->closeWithoutPayout($r),
         );
 
         $this->each(
@@ -110,6 +119,18 @@ class ProcessRentals extends Command
                 ->whereNull('payments.deleted_at'));
     }
 
+    /** Premier jour, en fin de journée : 18h00, ou 22h00 si seule la nuit est louée. */
+    private function undeclaredDeliveries(): Builder
+    {
+        $shifts = array_merge(
+            now()->hour >= self::REMINDER_HOUR ? [Rental::SHIFT_DAY, Rental::SHIFT_DOUBLE] : [],
+            now()->hour >= self::NIGHT_REMINDER_HOUR ? [Rental::SHIFT_NIGHT] : [],
+        );
+
+        return Rental::where('status', Rental::CONFIRMED)->where('start_date', today())
+            ->whereIn('shift', $shifts)->whereNull('delivery_reminded_at');
+    }
+
     private function missingRefunds(): Builder
     {
         return Rental::where('status', Rental::CANCELLED)
@@ -123,7 +144,10 @@ class ProcessRentals extends Command
     {
         if ($this->claim($rental, 'no_show_alerted_at')) {
             Log::critical('Location : véhicule non livré le premier jour', ['rental_id' => $rental->id, 'driver_id' => $rental->driver_id]);
-            $notifier->neverDelivered($rental);
+            // Dates déjà terminées : l'annulation qui suit prévient les deux
+            if (now()->lt($rental->endsAt())) {
+                $notifier->neverDelivered($rental);
+            }
         }
     }
 
