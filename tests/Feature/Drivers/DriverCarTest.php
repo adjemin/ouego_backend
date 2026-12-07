@@ -106,4 +106,43 @@ class DriverCarTest extends TestCase
 
         $this->assertSame((string) $this->driver->id, (string) $car->fresh()->driver_id);
     }
+
+    /** @test */
+    public function a_car_is_created_with_its_registration_details()
+    {
+        $this->actingAs($this->driver, 'api-drivers')->postJson('/api/v1/drivers/cars/create', [
+            'immatriculation' => '1234AB01', 'numero_carte_grise' => 'CG-1', 'brand' => 'Renault', 'date_mise_en_production' => '2020',
+        ])->assertOk();
+
+        $car = Engin::where('driver_id', (string) $this->driver->id)->sole();
+        $this->assertSame(['1234AB01', 'CG-1', 'Renault'], [$car->immatriculation, $car->numero_carte_grise, $car->brand]);
+        $this->assertSame('2020-01-01', $car->date_mise_en_production->toDateString());
+    }
+
+    /** @test */
+    public function a_registration_number_is_used_once()
+    {
+        Engin::create(['driver_id' => Driver::factory()->create()->id, 'immatriculation' => '1234AB01']);
+        $car = Engin::create(['driver_id' => $this->driver->id, 'immatriculation' => '5678CD01']);
+        $message = 'Cette immatriculation est déjà enregistrée';
+
+        $this->actingAs($this->driver, 'api-drivers')->postJson('/api/v1/drivers/cars/create', ['immatriculation' => '1234AB01'])
+            ->assertStatus(400)->assertJsonPath('message', $message);
+        $this->actingAs($this->driver, 'api-drivers')->putJson("/api/v1/drivers/cars/{$car->id}/update", ['immatriculation' => '1234AB01'])
+            ->assertStatus(400)->assertJsonPath('message', $message);
+        // Renvoyer sa propre immatriculation reste possible
+        $this->actingAs($this->driver, 'api-drivers')->putJson("/api/v1/drivers/cars/{$car->id}/update", ['immatriculation' => '5678CD01'])
+            ->assertOk();
+    }
+
+    /** @test */
+    public function an_invalid_production_date_is_rejected()
+    {
+        $car = Engin::create(['driver_id' => $this->driver->id]);
+
+        $this->actingAs($this->driver, 'api-drivers')->postJson('/api/v1/drivers/cars/create', ['date_mise_en_production' => 'récent'])
+            ->assertStatus(400);
+        $this->actingAs($this->driver, 'api-drivers')->putJson("/api/v1/drivers/cars/{$car->id}/update", ['date_mise_en_production' => 'récent'])
+            ->assertStatus(400);
+    }
 }

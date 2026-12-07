@@ -3,6 +3,8 @@
 namespace App\Http\Controllers\API;
 
 use App\Http\Requests\API\CreateOrderAPIRequest;
+use App\Rentals\RentalMarketplace;
+use App\Rentals\RentalPricing;
 use App\Models\Order;
 use App\Models\OrderInvitation;
 use App\Models\OrderItem;
@@ -148,6 +150,10 @@ class OrderAPIController extends AppBaseController
             }
         }
 
+        if (RentalMarketplace::isEnabled() && $this->hasShortRental($items)) {
+            return $this->sendError("Mettez à jour l'application pour louer un véhicule", 400);
+        }
+
         DB::beginTransaction();
 
         try {
@@ -156,6 +162,26 @@ class OrderAPIController extends AppBaseController
             DB::rollBack();
             throw $e;
         }
+    }
+
+    /** Location de 7 jours ou moins, bornes incluses : elle passe par les annonces (POST rentals). */
+    private function hasShortRental(array $items): bool
+    {
+        foreach ($items as $item) {
+            $item = (array) $item;
+            if (($item['service_slug'] ?? null) !== Service::LOCATION) {
+                continue;
+            }
+
+            // Dates absentes ou illisibles : persistOrder() répond comme avant
+            $start = strtotime((string) ($item['location_start_date'] ?? ''));
+            $end = strtotime((string) ($item['location_end_date'] ?? ''));
+            if ($start && $end && RentalPricing::days(Carbon::createFromTimestamp($start), Carbon::createFromTimestamp($end)) <= RentalMarketplace::MAX_DAYS) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

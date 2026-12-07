@@ -1,0 +1,373 @@
+<?php
+
+namespace Tests\Feature\Rentals;
+
+use App\Models\Driver;
+use App\Models\Engin;
+use App\Models\RentalListing;
+use App\Models\TypeEnginModel;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Testing\TestResponse;
+use Tests\Support\CreatesRentals;
+use Tests\TestCase;
+
+class DriverListingTest extends TestCase
+{
+    use CreatesRentals;
+
+    private const URL = '/api/v1/drivers/rental-listings';
+
+    private Driver $driver;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->driver = $this->rentalDriver();
+    }
+
+    private function api(string $method, string $path = '', array $data = []): TestResponse
+    {
+        return $this->actingAs($this->driver, 'api-drivers')->json($method, self::URL.$path, $data);
+    }
+
+    private function own(array $attrs = []): RentalListing
+    {
+        return $this->listing($attrs + ['driver_id' => $this->driver->id]);
+    }
+
+    private function photos(string ...$positions): array
+    {
+        return array_map(fn ($p) => ['url' => "https://files.ouego.test/new-{$p}.jpg", 'position' => $p], $positions);
+    }
+
+    /** @test */
+    public function a_driver_creates_a_draft_for_his_vehicle()
+    {
+        $car = Engin::create(['driver_id' => $this->driver->id]);
+
+        $id = $this->api('POST', '', [
+            'engin_id' => $car->id,
+            'day_price' => 60000,
+            'photos' => $this->photos('front'),
+            // Champs réservés à Ouego : ignorés
+            'status' => RentalListing::PUBLISHED,
+            'is_new_verified' => true,
+        ])->assertOk()->assertJsonPath('data.status', 'DRAFT')->json('data.id');
+
+        $listing = RentalListing::findOrFail($id);
+        $this->assertSame(60000, $listing->day_price);
+        $this->assertSame($this->driver->id, $listing->driver_id);
+        $this->assertFalse($listing->is_new_verified);
+        $this->assertCount(1, $listing->photos);
+    }
+
+    /** @test */
+    public function a_vehicle_has_only_one_listing_and_belongs_to_its_driver()
+    {
+        $this->api('POST', '', ['engin_id' => $this->own()->engin_id])
+            ->assertStatus(400)->assertJsonPath('message', 'Ce véhicule a déjà une annonce');
+
+        $this->api('POST', '', ['engin_id' => $this->listing()->engin_id])->assertNotFound();
+    }
+
+    /** @test */
+    public function a_driver_only_sees_and_changes_his_own_listings()
+    {
+        $mine = $this->own();
+        $other = $this->listing();
+
+        $this->assertSame([$mine->id], array_column($this->api('GET')->assertOk()->json('data'), 'id'));
+        $this->api('GET', "/{$mine->id}")->assertOk()->assertJsonCount(4, 'data.photos');
+        $this->api('GET', "/{$other->id}")->assertNotFound();
+        $this->api('PUT', "/{$other->id}", ['day_price' => 1])->assertNotFound();
+        foreach (['submit', 'suspend', 'resume'] as $action) {
+            $this->api('PUT', "/{$other->id}/{$action}")->assertNotFound();
+        }
+        $this->assertSame(50000, $other->fresh()->day_price);
+    }
+
+    /**
+     * @test
+     * @dataProvider invalidFields
+     */
+    public function invalid_values_are_rejected(array $data)
+    {
+        $listing = $this->own(['status' => RentalListing::DRAFT]);
+
+        $response = $this->api('PUT', "/{$listing->id}", $data)->assertStatus(422)->assertJsonPath('success', false);
+        // Affiché tel quel par l'app
+        $this->assertDoesNotMatchRegularExpression('/\b(The|field|must)\b/', $response->json('message'));
+        $this->assertSame(1, $listing->fresh()->revision);
+    }
+
+    public static function invalidFields(): array
+    {
+        $conditions = ['fuel' => 'customer', 'usage_zone' => 'city', 'day_start' => '07:00', 'day_end' => '18:00'];
+
+        return [
+            'prix nul' => [['day_price' => 0]],
+            'prix de nuit nul' => [['night_price' => 0]],
+            'durée minimale de 8 jours' => [['min_days' => 8]],
+            'maximum sous le minimum' => [['min_days' => 5, 'max_days' => 4]],
+            'maximum sous le minimum enregistré' => [['max_days' => 0]],
+            '8 jours de remise en état' => [['turnaround_days' => 8]],
+            'état inconnu' => [['condition' => 'comme neuf']],
+            'position de photo inconnue' => [['photos' => [['url' => 'https://a.test/1.jpg', 'position' => 'toit']]]],
+            '11 photos' => [['photos' => array_fill(0, 11, ['url' => 'https://a.test/1.jpg', 'position' => 'side'])]],
+            'description trop longue' => [['description' => str_repeat('a', 501)]],
+            'distance nulle' => [['max_distance_km' => 0]],
+            'latitude impossible' => [['departure_latitude' => 95, 'departure_longitude' => -4]],
+            'latitude sans longitude' => [['departure_latitude' => 5.3]],
+            'carburant inconnu' => [['conditions' => ['fuel' => 'moitié'] + $conditions]],
+            'heure invalide' => [['conditions' => ['day_start' => '7h'] + $conditions]],
+            'texte trop long' => [['conditions' => ['text' => str_repeat('a', 1001)] + $conditions]],
+        ];
+    }
+
+    /**
+     * @test
+     * @dataProvider missingContent
+     */
+    public function submit_requires_a_complete_listing(string $missing, array $listingAttrs = [], array $carAttrs = [], ?array $removedPhotos = null, array $modelAttrs = [])
+    {
+        $this->fakeGoogle();
+        $listing = $this->own(['status' => RentalListing::DRAFT] + $listingAttrs);
+        Engin::whereKey($listing->engin_id)->update($carAttrs + ['updated_at' => now()]);
+        if ($removedPhotos) {
+            $listing->photos()->whereIn('position', $removedPhotos)->delete();
+        }
+        if ($modelAttrs) {
+            TypeEnginModel::where('slug', '6-roues-8m3')->update($modelAttrs);
+        }
+
+        $response = $this->api('PUT', "/{$listing->id}/submit")->assertStatus(422);
+
+        $this->assertContains($missing, $response->json('data.missing'));
+        $this->assertSame(RentalListing::DRAFT, $listing->fresh()->status);
+    }
+
+    public static function missingContent(): array
+    {
+        return [
+            'prix' => ['day_price', ['day_price' => null]],
+            'année' => ['year', [], ['date_mise_en_production' => null]],
+            'état' => ['condition', ['condition' => null]],
+            'charge utile' => ['payload_tonnes', ['payload_tonnes' => null]],
+            'volume de benne' => ['bucket_volume_m3', ['bucket_volume_m3' => null]],
+            'conditions' => ['conditions.fuel', ['conditions' => ['usage_zone' => 'city', 'day_start' => '07:00', 'day_end' => '18:00']]],
+            'photo arrière' => ['photos.back', [], [], ['back']],
+            'intérieur ou benne' => ['photos.interior', [], [], ['bucket']],
+            'moins de 4 photos' => ['photos', [], [], ['back']],
+            'point de départ' => ['departure', ['departure_latitude' => null, 'departure_longitude' => null]],
+            'distance maximale' => ['max_distance_km', ['max_distance_km' => null]],
+            'immatriculation' => ['immatriculation', [], ['immatriculation' => null]],
+            'numéro de carte grise' => ['carte_grise', [], ['numero_carte_grise' => null]],
+            'document de carte grise' => ['carte_grise', [], ['car_docs' => '[]']],
+            'prix au km du modèle' => ['model_km_price', [], [], null, ['transport_km_price' => null]],
+            'modèle' => ['model', [], ['type_engin_model_slug' => null]],
+        ];
+    }
+
+    /** @test */
+    public function the_bucket_volume_is_only_required_for_tippers()
+    {
+        $this->fakeGoogle();
+        $listing = $this->own(['status' => RentalListing::DRAFT, 'bucket_volume_m3' => null]);
+        Engin::whereKey($listing->engin_id)->update(['type_engin' => 'camion-plateau-standard']);
+
+        $this->api('PUT', "/{$listing->id}/submit")->assertOk();
+    }
+
+    /** @test */
+    public function a_complete_listing_goes_to_review()
+    {
+        $this->fakeGoogle();
+        $listing = $this->own([
+            'status' => RentalListing::REJECTED, 'city' => null, 'reviewed_by' => 3, 'reviewed_at' => now(),
+            'rejection_reason' => 'Photos floues', 'decision_notified_at' => now(),
+        ]);
+
+        $this->api('PUT', "/{$listing->id}/submit")->assertOk()->assertJsonPath('data.status', 'PENDING_REVIEW');
+
+        $listing->refresh();
+        $this->assertNotNull($listing->submitted_at);
+        $this->assertSame('Abidjan', $listing->city);
+        $this->assertNull($listing->reviewed_by);
+        $this->assertNull($listing->reviewed_at);
+        $this->assertNull($listing->rejection_reason);
+        $this->assertNull($listing->decision_notified_at);
+    }
+
+    /** @test */
+    public function a_listing_is_submitted_even_when_google_is_down()
+    {
+        Http::fake(['*' => Http::response('', 500)]);
+        $listing = $this->own(['status' => RentalListing::DRAFT, 'city' => null]);
+
+        $this->api('PUT', "/{$listing->id}/submit")->assertOk();
+        $this->assertNull($listing->fresh()->city);
+    }
+
+    /** @test */
+    public function only_drafts_and_rejected_listings_can_be_submitted()
+    {
+        $this->fakeGoogle();
+        foreach ([RentalListing::PENDING_REVIEW, RentalListing::PUBLISHED, RentalListing::SUSPENDED] as $status) {
+            $listing = $this->own(['status' => $status]);
+            $this->api('PUT', "/{$listing->id}/submit")->assertStatus(400);
+            $this->assertSame($status, $listing->fresh()->status);
+        }
+    }
+
+    /**
+     * @test
+     * @dataProvider reviewedChanges
+     */
+    public function changing_price_photos_condition_or_capacity_returns_to_review(array $change)
+    {
+        foreach ([RentalListing::PUBLISHED, RentalListing::SUSPENDED] as $status) {
+            $listing = $this->own(['status' => $status, 'reviewed_at' => now(), 'decision_notified_at' => now()]);
+
+            $this->api('PUT', "/{$listing->id}", $change)->assertOk()->assertJsonPath('data.status', 'PENDING_REVIEW');
+            $this->assertNull($listing->fresh()->decision_notified_at);
+        }
+    }
+
+    public static function reviewedChanges(): array
+    {
+        return [
+            'prix jour' => [['day_price' => 55000]],
+            'prix nuit' => [['night_price' => 30000]],
+            'état' => [['condition' => 'new']],
+            'charge utile' => [['payload_tonnes' => 12]],
+            'volume' => [['bucket_volume_m3' => 9]],
+            'photos' => [['photos' => array_map(
+                fn ($p) => ['url' => "https://files.ouego.test/new-{$p}.jpg", 'position' => $p],
+                ['front', 'back', 'side', 'bucket'],
+            )]],
+        ];
+    }
+
+    /** @test */
+    public function changing_the_condition_cancels_the_new_vehicle_check()
+    {
+        $listing = $this->own(['condition' => 'new', 'is_new_verified' => true]);
+
+        $this->api('PUT', "/{$listing->id}", ['condition' => 'good'])->assertOk();
+
+        $this->assertFalse($listing->fresh()->is_new_verified);
+    }
+
+    /** @test */
+    public function other_changes_keep_the_listing_published()
+    {
+        $listing = $this->own();
+        $samePhotos = $listing->photos->map->only(['url', 'position'])->all();
+
+        $this->api('PUT', "/{$listing->id}", [
+            'description' => 'Camion entretenu chaque mois', 'turnaround_days' => 2, 'day_price' => 50000,
+            'payload_tonnes' => 10, 'photos' => $samePhotos,
+        ])->assertOk()->assertJsonPath('data.status', 'PUBLISHED');
+
+        $this->assertSame(2, $listing->fresh()->turnaround_days);
+    }
+
+    /** @test */
+    public function a_published_listing_cannot_become_incomplete()
+    {
+        $listing = $this->own();
+
+        $this->api('PUT', "/{$listing->id}", ['day_price' => null])->assertStatus(422);
+        $this->api('PUT', "/{$listing->id}", ['photos' => $this->photos('front')])->assertStatus(422);
+
+        $listing->refresh();
+        $this->assertSame([50000, RentalListing::PUBLISHED, 4], [$listing->day_price, $listing->status, $listing->photos()->count()]);
+    }
+
+    /** @test */
+    public function every_driver_edit_increments_the_revision()
+    {
+        $listing = $this->own(['status' => RentalListing::PENDING_REVIEW]);
+
+        $this->api('PUT', "/{$listing->id}", ['description' => 'Nouveau texte'])->assertOk();
+        $this->assertSame(2, $listing->fresh()->revision);
+
+        $this->api('PUT', "/{$listing->id}", ['photos' => $this->photos('front', 'back', 'side', 'bucket')])->assertOk();
+        $this->assertSame(3, $listing->fresh()->revision);
+    }
+
+    /** @test */
+    public function moving_the_departure_point_updates_the_city()
+    {
+        $this->fakeGoogle(city: 'Bouaké');
+        $listing = $this->own();
+
+        $this->api('PUT', "/{$listing->id}", ['departure_latitude' => 7.69, 'departure_longitude' => -5.03])->assertOk();
+
+        $this->assertSame('Bouaké', $listing->fresh()->city);
+    }
+
+    /** @test */
+    public function changing_the_vehicle_plate_returns_the_listing_to_review()
+    {
+        $listing = $this->own();
+
+        $this->actingAs($this->driver, 'api-drivers')
+            ->putJson("/api/v1/drivers/cars/{$listing->engin_id}/update", ['color' => 'rouge'])->assertOk();
+        $this->assertSame(RentalListing::PUBLISHED, $listing->fresh()->status);
+
+        $this->actingAs($this->driver, 'api-drivers')
+            ->putJson("/api/v1/drivers/cars/{$listing->engin_id}/update", ['immatriculation' => '9999ZZ01'])->assertOk();
+        $this->assertSame(RentalListing::PENDING_REVIEW, $listing->fresh()->status);
+        $this->assertSame(2, $listing->fresh()->revision);
+    }
+
+    /**
+     * @test
+     * @testWith ["PUBLISHED"]
+     *           ["SUSPENDED"]
+     *           ["PENDING_REVIEW"]
+     */
+    public function a_vehicle_made_incomplete_returns_the_listing_to_draft(string $status)
+    {
+        $listing = $this->own(['status' => $status]);
+
+        $listing->engin->update(['numero_carte_grise' => null]);
+        $this->assertSame([RentalListing::DRAFT, 2], [$listing->fresh()->status, $listing->fresh()->revision]);
+
+        $this->api('PUT', "/{$listing->id}/submit")->assertStatus(422)->assertJsonPath('data.missing', ['carte_grise']);
+        $listing->engin->update(['numero_carte_grise' => 'CG-2']);
+        $this->api('PUT', "/{$listing->id}/submit")->assertOk()->assertJsonPath('data.status', 'PENDING_REVIEW');
+    }
+
+    /** @test */
+    public function a_vehicle_change_does_not_submit_a_draft()
+    {
+        $listing = $this->own(['status' => RentalListing::DRAFT]);
+
+        $listing->engin->update(['immatriculation' => '9999ZZ02']);
+
+        $this->assertSame(RentalListing::DRAFT, $listing->fresh()->status);
+    }
+
+    /** @test */
+    public function a_listing_is_suspended_and_resumed()
+    {
+        $listing = $this->own();
+
+        $this->api('PUT', "/{$listing->id}/suspend")->assertOk()->assertJsonPath('data.status', 'SUSPENDED');
+        $this->api('PUT', "/{$listing->id}/resume")->assertOk()->assertJsonPath('data.status', 'PUBLISHED');
+    }
+
+    /** @test */
+    public function resume_only_works_from_suspended()
+    {
+        foreach ([RentalListing::DRAFT, RentalListing::PENDING_REVIEW, RentalListing::REJECTED] as $status) {
+            $listing = $this->own(['status' => $status]);
+            $this->api('PUT', "/{$listing->id}/resume")->assertStatus(400);
+            $this->api('PUT', "/{$listing->id}/suspend")->assertStatus(400);
+            $this->assertSame($status, $listing->fresh()->status);
+        }
+    }
+}
