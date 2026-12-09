@@ -8,21 +8,20 @@ use Illuminate\Http\Request;
 class TrustProxies extends Middleware
 {
     /**
-     * The trusted proxies for this application.
+     * Railway termine le HTTPS sur son proxy, dont l'adresse change : l'API n'est joignable que par lui.
+     * Sans ça, les adresses de retour envoyées à l'opérateur de paiement sont générées en http.
      *
      * @var array<int, string>|string|null
      */
-    protected $proxies;
+    protected $proxies = '*';
 
     /**
-     * The headers that should be used to detect proxies.
+     * X-Forwarded-Host et X-Forwarded-Port sont ignorés : Railway transmet l'hôte public dans Host, et un client
+     * pourrait s'en servir pour changer les adresses générées.
      *
      * @var int
      */
     protected $headers =
         Request::HEADER_X_FORWARDED_FOR |
-        Request::HEADER_X_FORWARDED_HOST |
-        Request::HEADER_X_FORWARDED_PORT |
-        Request::HEADER_X_FORWARDED_PROTO |
-        Request::HEADER_X_FORWARDED_AWS_ELB;
+        Request::HEADER_X_FORWARDED_PROTO;
 }

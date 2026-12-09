@@ -28,42 +28,6 @@ class ProductTypeEnginsTest extends TestCase
         $this->plateau = TypeEngin::create(['name' => 'Camion plateau', 'slug' => 'camion-plateau']);
     }
 
-    private function syncTypeEngins(int $productId, array $body)
-    {
-        return $this->actingAs($this->customer, 'api-customers')
-            ->putJson("/api/v1/products/{$productId}/type-engins", $body);
-    }
-
-    /** @test */
-    public function it_associates_type_engins_with_a_product()
-    {
-        $this->syncTypeEngins($this->gravier->id, ['type_engin_ids' => [$this->benne->id, $this->plateau->id]])
-            ->assertOk()
-            ->assertJsonPath('data.id', $this->gravier->id)
-            ->assertJsonCount(2, 'data.type_engins')
-            ->assertJsonMissingPath('data.type_engins.0.pivot');
-
-        $this->assertEqualsCanonicalizing(
-            [$this->benne->id, $this->plateau->id],
-            $this->gravier->typeEngins()->pluck('type_engins.id')->all()
-        );
-    }
-
-    /** @test */
-    public function syncing_replaces_previous_associations_and_an_empty_list_clears_them()
-    {
-        $this->syncTypeEngins($this->gravier->id, ['type_engin_ids' => [$this->benne->id, $this->plateau->id]])->assertOk();
-
-        $this->syncTypeEngins($this->gravier->id, ['type_engin_ids' => [$this->plateau->id]])
-            ->assertOk()
-            ->assertJsonCount(1, 'data.type_engins')
-            ->assertJsonPath('data.type_engins.0.id', $this->plateau->id);
-
-        $this->syncTypeEngins($this->gravier->id, ['type_engin_ids' => []])
-            ->assertOk()
-            ->assertJsonCount(0, 'data.type_engins');
-    }
-
     /** @test */
     public function soft_deleted_relations_are_ignored()
     {
@@ -72,26 +36,21 @@ class ProductTypeEnginsTest extends TestCase
         $this->assertCount(0, $this->gravier->typeEngins()->get());
     }
 
-    /** @test */
-    public function it_rejects_unknown_or_missing_type_engins()
+    /**
+     * L'API n'a pas de compte administrateur : ces associations, qui décident des chauffeurs invités, se gèrent
+     * dans le dashboard.
+     *
+     * @test
+     */
+    public function a_customer_cannot_change_the_type_engins_of_a_product()
     {
-        $this->syncTypeEngins($this->gravier->id, ['type_engin_ids' => [999999]])->assertStatus(422);
-        $this->syncTypeEngins($this->gravier->id, [])->assertStatus(422);
+        $this->gravier->typeEngins()->sync([$this->benne->id]);
 
-        $this->assertCount(0, $this->gravier->typeEngins()->get());
-    }
+        $this->actingAs($this->customer, 'api-customers')
+            ->putJson("/api/v1/products/{$this->gravier->id}/type-engins", ['type_engin_ids' => []])
+            ->assertNotFound();
 
-    /** @test */
-    public function it_returns_404_for_an_unknown_product()
-    {
-        $this->syncTypeEngins(999999, ['type_engin_ids' => [$this->benne->id]])->assertNotFound();
-    }
-
-    /** @test */
-    public function it_requires_authentication()
-    {
-        $this->putJson("/api/v1/products/{$this->gravier->id}/type-engins", ['type_engin_ids' => [$this->benne->id]])
-            ->assertUnauthorized();
+        $this->assertSame([$this->benne->id], $this->gravier->typeEngins()->pluck('type_engins.id')->all());
     }
 
     /** @test */
