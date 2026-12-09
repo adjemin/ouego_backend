@@ -26,6 +26,9 @@ class FakePaymentGateway implements PaymentGateway
 
     public int $createCalls = 0;
 
+    /** Adresses de retour (succès, erreur) reçues par le dernier createPayment(). */
+    public array $returnUrls = [];
+
     public int $refundCalls = 0;
 
     public int $statusCalls = 0;
@@ -116,6 +119,7 @@ class FakePaymentGateway implements PaymentGateway
     public function createPayment(Payment $payment, string $method, string $successUrl, string $errorUrl): GatewayCheckout
     {
         $this->createCalls++;
+        $this->returnUrls = [$successUrl, $errorUrl];
         if ($this->failCreate) {
             throw new GatewayException('fake: création refusée');
         }

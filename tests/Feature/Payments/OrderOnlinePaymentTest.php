@@ -79,6 +79,26 @@ class OrderOnlinePaymentTest extends AggregatOrderTestCase
         $this->pay()->assertOk()->assertJsonPath('data.amount', 237500);
     }
 
+    /**
+     * Railway termine le HTTPS sur son proxy et appelle l'API en http ; Jèko exige des adresses de retour en https.
+     * L'hôte reste celui de la requête : X-Forwarded-Host, que le client peut envoyer, est ignoré.
+     *
+     * @test
+     */
+    public function return_urls_use_https_behind_the_railway_proxy()
+    {
+        $this->withHeaders(['X-Forwarded-Proto' => 'https', 'X-Forwarded-Host' => 'pirate.example']);
+
+        $this->pay()->assertOk();
+
+        $host = parse_url(config('app.url'), PHP_URL_HOST);
+        $reference = Payment::latest('id')->value('payment_reference');
+        $this->assertSame([
+            "https://{$host}/payments/return/{$reference}/success",
+            "https://{$host}/payments/return/{$reference}/error",
+        ], $this->gateway->returnUrls);
+    }
+
     /** @test */
     public function paying_twice_reuses_the_pending_payment()
     {
