@@ -2,7 +2,7 @@
 
 | Fichier | Contenu |
 |---|---|
-| `OUEGO_API.postman_collection.json` | Les 138 routes de l'API, en 10 dossiers, avec leur description et 239 exemples de réponse |
+| `OUEGO_API.postman_collection.json` | Les 146 routes de l'API, en 10 dossiers, avec leur description et 271 exemples de réponse |
 | `OUEGO.postman_environment.json` | Variables : adresse de l'API, numéros de test et jetons |
 
 ## Importer
@@ -36,10 +36,12 @@ Chaque requête porte déjà la bonne authentification.
 ## D'où viennent les exemples
 
 Les exemples sont de vrais échanges, enregistrés pendant les tests automatisés sur une base de test locale avec des
-données fictives. Les jetons sont masqués. 17 routes n'ont pas d'exemple de réponse, faute d'appel dans les tests :
+données fictives. Les jetons sont masqués. 16 routes n'ont pas d'exemple de réponse, faute d'appel dans les tests :
 surtout des routes d'administration, les anciennes estimations et le webhook Jèko.
 
 La collection décrit la branche `develop`, location comprise, avec la route `PUT products/{id}/type-engins` retirée.
+Les dossiers 7 et 8 décrivent en plus les locations longues (branche `feat/rental-long-term`) : paiement par périodes,
+prolongation et arrêt, avec des exemples enregistrés sur cette branche.
 Elle doit être régénérée quand des routes changent.
 
 ## Points d'attention
