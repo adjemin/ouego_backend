@@ -3,8 +3,10 @@
 namespace App\Http\Resources\Rentals;
 
 use App\Models\Rental;
+use App\Models\RentalPeriod;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
+use Illuminate\Support\Collection;
 
 /** Partie d'une réservation commune au client et au chauffeur. @mixin Rental */
 abstract class RentalResource extends JsonResource
@@ -15,6 +17,26 @@ abstract class RentalResource extends JsonResource
     protected function sharesPhones(): bool
     {
         return in_array($this->status, [Rental::CONFIRMED, Rental::ONGOING, Rental::FINISHED, Rental::CLOSED], true);
+    }
+
+    /** @return Collection<int, RentalPeriod> */
+    protected function schedule(): Collection
+    {
+        return $this->periods()->get();
+    }
+
+    /** Une ligne par période, commune au client et au chauffeur. */
+    protected function periodLine(RentalPeriod $period): array
+    {
+        return [
+            'sequence' => $period->sequence,
+            'start_date' => $period->start_date->toDateString(),
+            'end_date' => $period->end_date->toDateString(),
+            'days' => $period->days,
+            'amount' => $period->amount,
+            'status' => $period->status,
+            'refund_amount' => $period->refund_amount,
+        ];
     }
 
     public function toArray(Request $request): array
@@ -56,6 +78,22 @@ abstract class RentalResource extends JsonResource
             'cancelled_at' => $this->cancelled_at,
             'cancelled_by' => $this->cancelled_by,
             'cancel_reason' => $this->cancel_reason,
+            'cancellation_policy' => $this->cancellation_policy,
+            'stop' => $this->stop_day ? [
+                'day' => $this->stop_day->toDateString(),
+                'by' => $this->stopped_by,
+                'reason' => $this->stop_reason,
+            ] : null,
+            'extensions' => $this->extensions()->reorder('id', 'desc')->get()->map(fn ($e) => [
+                'id' => $e->id,
+                'status' => $e->status,
+                'previous_end_date' => $e->previous_end_date->toDateString(),
+                'new_end_date' => $e->new_end_date->toDateString(),
+                'days' => $e->days,
+                'unit_price' => $e->unit_price,
+                'amount' => $e->amount,
+                'respond_by' => $e->respond_by,
+            ])->all(),
             'photos' => $this->photos->map->only(['kind', 'url'])->values()->all(),
             'created_at' => $this->created_at,
         ];

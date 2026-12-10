@@ -9,6 +9,7 @@ use App\Models\Payment;
 use App\Models\Rental;
 use App\Models\RentalListing;
 use App\Models\Setting;
+use App\Rentals\RentalPeriodBackfill;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Testing\TestResponse;
 
@@ -54,7 +55,7 @@ trait CreatesRentals
             ? RentalListing::findOrFail($attrs['rental_listing_id'])
             : $this->listing();
 
-        return Rental::factory()->create($attrs + [
+        $rental = Rental::factory()->create($attrs + [
             'rental_listing_id' => $listing->id,
             'engin_id' => $listing->engin_id,
             'driver_id' => $listing->driver_id,
@@ -62,7 +63,11 @@ trait CreatesRentals
             'status' => $status,
             // Renseigné dès que la demande est transmise au chauffeur
             'respond_by' => $status === Rental::PAYMENT_PENDING ? null : now()->addHours(2),
-        ])->fresh();
+        ]);
+        // Comme une réservation de l'API : son échéancier à une période
+        app(RentalPeriodBackfill::class)->syncFirstPeriod($rental->id);
+
+        return $rental->fresh();
     }
 
     /** Réservation dont la facture est payée par un paiement opérateur réussi. */
@@ -101,6 +106,7 @@ trait CreatesRentals
         ]);
 
         $rental->update(['payment_id' => $payment->id]);
+        app(RentalPeriodBackfill::class)->syncFirstPeriod($rental->id);
 
         return $rental->fresh();
     }

@@ -16,11 +16,12 @@ class RentalPayout extends Model
     protected $attributes = ['status' => self::PENDING, 'sequence' => 1];
 
     protected $fillable = [
-        'rental_id', 'sequence', 'driver_id', 'amount', 'due_at', 'status', 'paid_at', 'held_by', 'held_at', 'hold_reason',
+        'rental_id', 'rental_period_id', 'sequence', 'driver_id', 'amount', 'due_at', 'status', 'paid_at', 'held_by', 'held_at', 'hold_reason',
     ];
 
     protected $casts = [
         'rental_id' => 'integer',
+        'rental_period_id' => 'integer',
         'sequence' => 'integer',
         'driver_id' => 'integer',
         'amount' => 'integer',
@@ -29,6 +30,11 @@ class RentalPayout extends Model
         'held_by' => 'integer',
         'held_at' => 'datetime',
     ];
+
+    public function period(): BelongsTo
+    {
+        return $this->belongsTo(RentalPeriod::class, 'rental_period_id');
+    }
 
     public function rental(): BelongsTo
     {

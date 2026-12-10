@@ -5,6 +5,8 @@ namespace App\Http\Controllers\API;
 use App\Http\Controllers\AppBaseController;
 use App\Http\Requests\API\CancelOwnRentalRequest;
 use App\Http\Requests\API\CreateRentalRequest;
+use App\Http\Requests\API\ExtendRentalRequest;
+use App\Http\Requests\API\StopRentalRequest;
 use App\Http\Resources\Rentals\CustomerRentalResource;
 use App\Models\Rental;
 use App\Models\RentalListing;
@@ -15,7 +17,11 @@ use App\Rentals\Exceptions\RentalRefused;
 use App\Rentals\RentalBooking;
 use App\Rentals\RentalCancellation;
 use App\Rentals\RentalFulfilment;
+use App\Rentals\RentalPeriods;
+use App\Rentals\RentalExtensions;
+use App\Rentals\RentalStop;
 use App\Rentals\RentalMarketplace;
+use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -78,6 +84,23 @@ class RentalAPIController extends AppBaseController
         return $this->sendResponse($payment->toArray(), 'Paiement enregistré avec succès');
     }
 
+    public function payPeriod($id, $sequence, Request $request, RentalPeriods $periods): JsonResponse
+    {
+        $rental = $this->own($id);
+        $method = $request->input('payment_method');
+        if (! is_string($method) || $method === '') {
+            return $this->sendError('Le champ payment_method est obligatoire', 422);
+        }
+
+        try {
+            $payment = $periods->pay($rental, (int) $sequence, $method);
+        } catch (GatewayException|PaymentProviderUnavailable|PaymentRefused $e) {
+            return $this->paymentErrorResponse($e);
+        }
+
+        return $this->sendResponse($payment->toArray(), 'Paiement enregistré avec succès');
+    }
+
     public function cancel($id, CancelOwnRentalRequest $request, RentalCancellation $cancellation): JsonResponse
     {
         $rental = $cancellation->cancel(
@@ -86,6 +109,32 @@ class RentalAPIController extends AppBaseController
         );
 
         return $this->respond($rental, 'Réservation annulée');
+    }
+
+    public function stop($id, StopRentalRequest $request, RentalStop $stops): JsonResponse
+    {
+        $rental = $stops->stop(
+            $this->own($id), 'customer', auth('api-customers')->id(), $request->validated('reason'), today(),
+            (int) $request->validated('expected_refund'),
+        );
+
+        return $this->respond($rental, 'Location arrêtée');
+    }
+
+    public function extend($id, ExtendRentalRequest $request, RentalExtensions $extensions): JsonResponse
+    {
+        $rental = $this->own($id);
+        $extensions->request($rental, Carbon::parse($request->validated('end_date')), (int) $request->validated('expected_amount'));
+
+        return $this->respond($rental->fresh(), 'Demande de prolongation envoyée au chauffeur');
+    }
+
+    public function cancelExtension($id, $extensionId, RentalExtensions $extensions): JsonResponse
+    {
+        $rental = $this->own($id);
+        $extension = $rental->extensions()->whereKey((int) $extensionId)->first() ?? throw new RentalRefused('Demande introuvable', 404);
+
+        return $this->respond($extensions->cancel($extension, auth('api-customers')->user()), 'Demande de prolongation annulée');
     }
 
     public function confirmReception($id, RentalFulfilment $fulfilment): JsonResponse

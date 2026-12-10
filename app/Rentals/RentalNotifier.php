@@ -8,6 +8,9 @@ use App\Jobs\SendSms;
 use App\Models\CustomerNotification;
 use App\Models\Rental;
 use App\Models\RentalListing;
+use App\Models\RentalExtension;
+use App\Models\RentalPeriod;
+use App\Models\RentalStopRequest;
 use App\Payments\DriverNotifier;
 use App\Payments\PhoneNumber;
 
@@ -32,6 +35,76 @@ class RentalNotifier
     {
         RentalStatusUpdated::dispatch($rental);
         $this->driver($rental, 'Versement reçu', "{$this->money($amount)} crédités pour la location {$this->dates($rental)}");
+    }
+
+    public function periodPaid(RentalPeriod $period): void
+    {
+        $rental = $period->rental;
+        RentalStatusUpdated::dispatch($rental);
+        $this->driver($rental, 'Période payée', "Le client a payé la location {$this->periodDates($period)}");
+    }
+
+    /** Rappel avant la date limite d'une période suivante, par notification et SMS. */
+    public function paymentReminder(RentalPeriod $period): void
+    {
+        $rental = $period->rental;
+        $deadline = $period->due_at->format('d/m à H\\h');
+        $message = "Location {$this->periodDates($period)} : payez {$this->money($period->amount)} avant le {$deadline}, sinon la location s'arrêtera";
+
+        $this->customer($rental, 'Paiement à faire', $message);
+        $this->customerSms($rental, $message);
+    }
+
+    /** Période impayée : la location s'arrête au dernier jour payé. */
+    public function endedUnpaid(Rental $rental): void
+    {
+        $last = $rental->end_date->format('d/m');
+        $this->customer($rental, 'Location terminée', "Période suivante non payée : la location s'arrête le {$last}. Le chauffeur reprend le véhicule");
+        $this->driver($rental, 'Location terminée', "Le client n'a pas payé la période suivante : la location s'arrête le {$last}. Reprenez le véhicule et déclarez le retour");
+        $this->sms($rental, "Location : le client n'a pas payé la période suivante. Fin le {$last}, reprenez le véhicule et déclarez le retour.");
+    }
+
+    public function stopped(Rental $rental): void
+    {
+        $last = $rental->end_date->format('d/m');
+        $refund = $rental->refund_amount > 0 ? " {$this->money($rental->refund_amount)} vous seront remboursés." : '';
+        if ($rental->stopped_by !== 'customer') {
+            $this->customer($rental, 'Location arrêtée', "La location s'arrête le {$last}.{$refund}");
+        } elseif ($refund !== '') {
+            $this->customer($rental, 'Location arrêtée', "Arrêt enregistré.{$refund}");
+        }
+        $this->driver($rental, 'Location arrêtée', "La location s'arrête le {$last} : reprenez le véhicule et déclarez le retour");
+        $this->sms($rental, "Location arrêtée le {$last} : reprenez le véhicule et déclarez le retour dans l'application.");
+    }
+
+    public function extensionRequested(RentalExtension $extension): void
+    {
+        $rental = $extension->rental;
+        $until = $extension->new_end_date->format('d/m');
+        $this->driver($rental, 'Demande de prolongation', "Le client veut prolonger jusqu'au {$until} ({$this->money($extension->amount)}). Répondez avant {$extension->respond_by->format('H\\hi')}");
+        $this->sms($rental, "Demande de prolongation jusqu'au {$until} : répondez dans l'application avant {$extension->respond_by->format('H\\hi')}.");
+    }
+
+    public function extensionAnswered(RentalExtension $extension): void
+    {
+        $rental = $extension->rental;
+        $until = $extension->new_end_date->format('d/m');
+        match ($extension->status) {
+            RentalExtension::ACCEPTED => $this->customer($rental, 'Prolongation acceptée', "Location prolongée jusqu'au {$until}. Payez les nouveaux jours dans l'application"),
+            RentalExtension::REFUSED => $this->customer($rental, 'Prolongation refusée', "Le chauffeur ne peut pas prolonger jusqu'au {$until}"),
+            RentalExtension::EXPIRED => $this->customer($rental, 'Prolongation sans réponse', "Le chauffeur n'a pas répondu à temps : la location se termine comme prévu"),
+            default => null,
+        };
+    }
+
+    public function stopRequested(Rental $rental): void
+    {
+        $this->customer($rental, "Demande d'arrêt du chauffeur", "Le chauffeur demande à arrêter la location. Ouego vous contactera avant toute décision");
+    }
+
+    public function stopRequestRefused(Rental $rental, RentalStopRequest $request): void
+    {
+        $this->driver($rental, "Demande d'arrêt refusée", "La location continue. Motif : {$request->decision_reason}");
     }
 
     /** Premier jour sans livraison déclarée : le chauffeur peut avoir oublié, et perdrait tout. */
@@ -106,6 +179,13 @@ class RentalNotifier
         }
     }
 
+    private function customerSms(Rental $rental, string $message): void
+    {
+        if ($phone = $rental->customer?->phone) {
+            SendSms::dispatch(PhoneNumber::normalizeCi($phone) ?? '+'.ltrim($phone, '+'), "OUEGO: {$message}");
+        }
+    }
+
     private function deliveryDeadline(Rental $rental): string
     {
         return 'Sans déclaration, la location sera annulée sans versement le '.$rental->deliveryDeadline()->format('d/m à H\hi');
@@ -116,6 +196,13 @@ class RentalNotifier
         return $rental->start_date->eq($rental->end_date)
             ? 'le '.$rental->start_date->format('d/m')
             : "du {$rental->start_date->format('d/m')} au {$rental->end_date->format('d/m')}";
+    }
+
+    private function periodDates(RentalPeriod $period): string
+    {
+        return $period->start_date->eq($period->end_date)
+            ? 'du '.$period->start_date->format('d/m')
+            : "du {$period->start_date->format('d/m')} au {$period->end_date->format('d/m')}";
     }
 
     private function money(int $amount): string

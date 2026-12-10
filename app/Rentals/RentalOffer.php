@@ -24,6 +24,8 @@ final class RentalOffer
         public readonly ?string $siteCity,
         public readonly ?int $driverExpensesPerDay,
         public readonly bool $isPayableOnline,
+        /** @var list<array{label: string, amount: int}> */
+        public readonly array $paymentSchedule = [],
     ) {
     }
 
@@ -59,7 +61,7 @@ final class RentalOffer
         $expenses = RentalMarketplace::driverExpensesPerDay();
         $limit = self::onlineLimit();
 
-        return $listings->mapWithKeys(function (RentalListing $listing) use ($roadKm, $straightKm, $models, $radius, $siteCity, $days, $shift, $commission, $expenses, $limit) {
+        return $listings->mapWithKeys(function (RentalListing $listing) use ($roadKm, $straightKm, $models, $radius, $siteCity, $days, $shift, $commission, $expenses, $limit, $start, $end) {
             $model = $models->get($listing->engin?->type_engin_model_slug);
             $kmPrice = $model ? RentalPricing::kmPrice($model) : null;
             $distance = $roadKm[$listing->id];
@@ -75,7 +77,9 @@ final class RentalOffer
                 $outOfCity,
                 $siteCity,
                 $outOfCity ? $expenses : null,
-                $quote !== null && $quote->totalAmount <= $limit,
+                // Chaque période se paie à part : seule la première, la plus chère, doit passer sous le plafond
+                $quote !== null && $quote->firstPaymentAmount <= $limit,
+                $quote ? RentalSchedule::preview($start, $end, $quote->unitPrice, $quote->deliveryAmount) : [],
             )];
         })->all();
     }

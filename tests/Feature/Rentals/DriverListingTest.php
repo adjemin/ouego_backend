@@ -108,7 +108,8 @@ class DriverListingTest extends TestCase
         return [
             'prix nul' => [['day_price' => 0]],
             'prix de nuit nul' => [['night_price' => 0]],
-            'durée minimale de 8 jours' => [['min_days' => 8]],
+            'durée minimale de 366 jours' => [['min_days' => 366]],
+            'politique inconnue' => [['cancellation_policy' => 'moyenne']],
             'maximum sous le minimum' => [['min_days' => 5, 'max_days' => 4]],
             'maximum sous le minimum enregistré' => [['max_days' => 0]],
             '8 jours de remise en état' => [['turnaround_days' => 8]],

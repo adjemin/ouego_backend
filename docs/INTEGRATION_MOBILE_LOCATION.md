@@ -6,16 +6,20 @@ Ce guide s'adresse aux développeurs des apps **client** et **chauffeur**. Paiem
 ## En bref
 
 1. Le chauffeur complète une annonce par véhicule et la soumet. Ouego la publie ou la refuse.
-2. Le client cherche un véhicule pour des dates et un chantier, ouvre la fiche, réserve et paie sous 30 min.
+2. Le client cherche un véhicule pour des dates et un chantier, ouvre la fiche, réserve et paie la première période
+   sous 30 min.
 3. Le chauffeur répond sous 2 h, livre, puis déclare le retour, avec des photos.
-4. Il est crédité 24 h après la fin.
+4. Le client paie chaque période suivante au plus tard la veille de son premier jour à 18h. Il peut prolonger ou arrêter
+   la location en cours.
+5. Le chauffeur est crédité période par période, 24 h après la fin de chacune.
 
 Une réservation n'est **pas** une commande : elle n'apparaît pas dans les listes de commandes. Chaque app a besoin d'un
 écran « Mes locations ».
 
-Durée : 7 jours au plus, premier et dernier jours compris. Au-delà, l'app garde l'ancien parcours (`orders/create`). Une
-fois le nouveau parcours ouvert, `orders/create` répond 400 « Mettez à jour l'application pour louer un véhicule » pour
-une location de 7 jours ou moins.
+Durée : de 1 à 365 jours, premier et dernier jours compris, dans les limites `min_days` et `max_days` de l'annonce. Une
+location est découpée en **périodes de 7 jours** (la dernière peut être plus courte) ; chaque période a sa facture et
+son paiement. Une fois le nouveau parcours ouvert, `orders/create` répond 400 « Mettez à jour l'application pour louer
+un véhicule » pour toute location, quelle que soit sa durée.
 
 ## Conventions
 
@@ -102,6 +106,15 @@ Facultatifs : `deposit_amount`, `overtime_hour_price`, `late_fee_per_day`, `text
 Si `is_out_of_city` est vrai, le client paie la nourriture et le logement du chauffeur, en dehors de l'app. Afficher la
 règle, et `driver_expenses_per_day` s'il est renseigné, avec une case à cocher.
 
+La fiche donne aussi `first_payment_amount` (à payer à la réservation), `payment_schedule`
+(`[{label, amount}]`, par exemple « Au plus tard le 21/12/2026 à 18h ») et la politique d'annulation :
+
+```json
+"cancellation_policy": { "code": "standard", "text": "Remboursement intégral plus de 48 h avant le début. Ensuite, la livraison et 70 % de la location sont remboursées." }
+```
+
+Les cartes de la recherche donnent `first_payment_amount` et `periods_count`. Afficher l'échéancier avant de réserver.
+
 ### Réserver
 
 ```
@@ -131,8 +144,16 @@ La réponse est une réservation (voir plus bas) en `PAYMENT_PENDING`, avec `pay
 
 ### Payer
 
-`PUT /api/v1/rentals/{id}/pay` `{ "payment_method": "wave" }` renvoie un `Payment` avec `payment_url`, comme pour une
-commande. L'event `payment.status.updated` contient `rental_id` (et `order_id` vide).
+`PUT /api/v1/rentals/{id}/pay` `{ "payment_method": "wave" }` paie la première période (livraison comprise) et renvoie un
+`Payment` avec `payment_url`, comme pour une commande. L'event `payment.status.updated` contient `rental_id` (et
+`order_id` vide).
+
+Périodes suivantes : `PUT /api/v1/rentals/{id}/periods/{sequence}/pay` `{ "payment_method": "wave" }`, quand
+`periods[n].is_payable` est vrai. Refus possibles (400) : « Payez d'abord la période précédente », « Le délai de
+paiement est dépassé », « Cette période est déjà payée ».
+
+Rappels au client (notification et SMS) 3 jours puis 1 jour avant l'échéance, à 10h. **Période non payée à l'échéance :
+la location s'arrête au dernier jour payé** ; le chauffeur vient reprendre le véhicule.
 
 ### Suivre, annuler, confirmer
 
@@ -142,6 +163,9 @@ commande. L'event `payment.status.updated` contient `rental_id` (et `order_id` v
 | `GET rentals/{id}` | Une réservation |
 | `PUT rentals/{id}/cancel` `{expected_refund, reason?}` | Annuler avant la livraison ; `refund_amount` dans la réponse |
 | `PUT rentals/{id}/confirm-reception` | Confirmer la réception (faite d'office après 24 h) |
+| `POST rentals/{id}/extensions` `{end_date, expected_amount}` | Prolonger une location `ONGOING` |
+| `PUT rentals/{id}/extensions/{extensionId}/cancel` | Retirer une prolongation en attente |
+| `PUT rentals/{id}/stop` `{reason, expected_refund}` | Arrêter une location `ONGOING` aujourd'hui |
 
 ```json
 {
@@ -157,16 +181,32 @@ commande. L'event `payment.status.updated` contient `rental_id` (et `order_id` v
   "respond_by": null, "confirmed_at": null, "delivered_at": null, "received_at": null, "returned_at": null,
   "cancelled_at": null, "cancelled_by": null, "cancel_reason": null,
   "photos": [], "created_at": "2026-12-09T10:00:00.000000Z",
+  "cancellation_policy": "standard", "stop": null, "extensions": [],
   "payment_expires_at": "2026-12-09T10:30:00.000000Z", "refund_amount": null, "cancellation_refund": 0,
+  "stop_refund": null,
+  "periods": [
+    { "sequence": 1, "start_date": "2026-12-15", "end_date": "2026-12-17", "days": 3, "amount": 174000,
+      "status": "UNPAID", "refund_amount": 0, "due_at": "2026-12-09T10:30:00.000000Z", "is_payable": true }
+  ],
+  "summary": { "total": 174000, "paid": 0, "remaining": 174000, "refunded": 0 },
   "driver": { "name": null, "phone": null }
 }
 ```
 
+`periods[].status` : `UNPAID`, `PAID` ou `CANCELLED`. `summary` résume ce qui est prévu, payé, restant et remboursé.
+
 `driver` est rempli à partir de `CONFIRMED` : c'est le conducteur désigné, ou le propriétaire.
 
-**Remboursement avant la livraison.** 100 % tant que le chauffeur n'a pas accepté, ou plus de 48 h avant le premier jour
-à 00:00. Ensuite, la livraison et 70 % de la location. 100 % aussi dès le lendemain du premier jour si le véhicule n'a
-pas été livré.
+**Remboursement avant la livraison.** Il dépend de la politique de l'annonce, figée à la réservation :
+
+| Politique | Remboursement intégral | Ensuite, Ouego garde |
+|---|---|---|
+| `flexible` | plus de 24 h avant le premier jour à 00:00 | 10 % de la location de la première période |
+| `standard` | plus de 48 h avant | 30 % |
+| `strict` | plus de 7 jours avant | 50 % |
+
+Toutes les périodes déjà payées sont remboursées, sauf la part gardée. 100 % tant que le chauffeur n'a pas accepté, et
+dès le lendemain du premier jour si le véhicule n'a pas été livré.
 
 `cancellation_refund` est le montant rendu si le client annule maintenant (`null` : annulation impossible, contacter le
 support). Recharger la réservation, demander confirmation avec ce montant, puis le renvoyer dans `expected_refund`. S'il a
@@ -175,6 +215,26 @@ changé entre-temps, rien n'est annulé : afficher le nouveau montant et redeman
 ```json
 { "success": false, "message": "Le montant remboursé a changé", "data": { "cancellation_refund": 129000 } }
 ```
+
+### Prolonger
+
+Au prix actuel de l'annonce, sans nouvelle livraison. Montant = jours ajoutés × prix par jour : l'afficher, puis l'envoyer
+dans `expected_amount` (409 `{data: {amount}}` s'il a changé). Le chauffeur répond sous 2 h ; les jours sont retenus
+pendant l'attente. Acceptée, la prolongation ajoute des jours à la dernière période (si elle n'est ni commencée ni payée)
+ou de nouvelles périodes, à payer comme les autres. `extensions[]` : `{id, status, previous_end_date, new_end_date, days,
+unit_price, amount, respond_by}`, statut `PENDING`, `ACCEPTED`, `REFUSED`, `EXPIRED` ou `CANCELLED`.
+
+Refus (400) : « Cette location ne peut plus être prolongée » (après un arrêt ou une période impayée), « Le chauffeur
+accepte N jours au plus », « Une demande de prolongation attend déjà la réponse du
+chauffeur », « Montant trop élevé pour le paiement en ligne : demandez moins de jours ». 409 « Le véhicule n'est pas libre
+à ces dates ».
+
+### Arrêter
+
+Le jour de l'arrêt devient le dernier jour. `stop_refund` est le montant rendu si le client arrête aujourd'hui (`null` :
+arrêt impossible, par exemple le dernier jour) : les jours payés après aujourd'hui, jamais la livraison. Le renvoyer dans
+`expected_refund`, comme pour l'annulation. Après l'arrêt, `stop` vaut `{day, by, reason}` (`by` : `customer`, `driver`
+ou `admin`) et les totaux de la réservation décrivent la location réellement utilisée.
 
 ---
 
@@ -246,6 +306,9 @@ masquée en attendant. Si une information obligatoire du véhicule est effacée,
 | `PUT drivers/rentals/{id}/deliver` `{photos: [url, …]}` | `CONFIRMED`, du premier jour à 24 h après la fin des dates, 4 à 20 photos |
 | `PUT drivers/rentals/{id}/return` `{photos: [url, …]}` | `ONGOING`, dès le dernier jour, 1 à 20 photos |
 | `PUT drivers/rentals/{id}/ready` | Après le retour : véhicule prêt avant la fin de la remise en état |
+| `PUT drivers/rentals/{id}/extensions/{extensionId}/accept`, `…/refuse` | Prolongation `PENDING`, avant `respond_by` |
+| `PUT drivers/rentals/{id}/stop-request` `{reason}` | `ONGOING` : demander l'arrêt ; Ouego décide |
+| `PUT drivers/rentals/{id}/stop-request/cancel` | Retirer sa demande en attente |
 
 La réservation a les mêmes champs que côté client, sauf `payment_expires_at`, `refund_amount`, `cancellation_refund` et `driver`, remplacés par :
 
@@ -253,9 +316,16 @@ La réservation a les mêmes champs que côté client, sauf `payment_expires_at`
 {
   "commission_amount": 5000, "driver_amount": 169000, "blocked_until": "2026-12-17",
   "designated_driver_name": null, "designated_driver_phone": null,
+  "periods": [ { "sequence": 1, "start_date": "2026-12-15", "end_date": "2026-12-17", "days": 3, "amount": 174000, "status": "PAID", "refund_amount": 0 } ],
+  "payouts": [ { "sequence": 1, "amount": 169000, "due_at": "2026-12-19T00:00:00.000000Z", "status": "PENDING" } ],
+  "stop_request": null,
   "customer": { "name": "Client Location", "phone": null }
 }
 ```
+
+Un versement par période payée, 24 h après sa fin. `stop_request` : sa dernière demande d'arrêt non retirée,
+`{status, reason, decision_reason}` avec `status` `PENDING`, `APPROVED` ou `REFUSED`. Validée, la location s'arrête le
+jour de la décision ; Ouego peut appliquer la pénalité d'annulation et rendre l'annonce moins visible 30 jours.
 
 Livraison non déclarée : rappel au chauffeur (notification et SMS) le premier jour à 18h00, 22h00 pour la nuit seule, puis
 une notification le lendemain. La livraison peut être déclarée jusqu'à 24 h après la fin des dates ; ensuite, la location
@@ -275,8 +345,8 @@ Une course acceptée un jour déjà réservé est refusée : 400 « Vous avez un
 | `REQUESTED` | Payée | Le chauffeur répond avant `respond_by`, sinon annulée et remboursée |
 | `CONFIRMED` | Acceptée, numéros échangés | Livraison |
 | `ONGOING` | Véhicule livré | Retour (terminée d'office 24 h après la fin) |
-| `FINISHED` | Terminée | Versement 24 h plus tard. En cas de problème, le client appelle le support avant |
-| `CLOSED` | Chauffeur payé | — |
+| `FINISHED` | Terminée (date de fin, arrêt ou période impayée) | Derniers versements 24 h plus tard. En cas de problème, le client appelle le support avant |
+| `CLOSED` | Chauffeur payé pour toutes les périodes | — |
 | `CANCELLED` | Annulée : `cancelled_by` (`customer`, `driver`, `system`, `admin`) et `cancel_reason` | — |
 
 ## Temps réel et notifications

@@ -31,6 +31,7 @@ class RentalListing extends Model
         'min_days' => 1,
         'turnaround_days' => 0,
         'is_new_verified' => false,
+        'cancellation_policy' => 'standard',
     ];
 
     protected $fillable = [
@@ -38,7 +39,7 @@ class RentalListing extends Model
         'is_new_verified', 'mileage_km', 'payload_tonnes', 'bucket_volume_m3', 'refused_products',
         'refused_products_text', 'conditions', 'description', 'departure_address', 'departure_latitude',
         'departure_longitude', 'city', 'max_distance_km', 'status', 'revision', 'submitted_at', 'reviewed_by',
-        'reviewed_at', 'rejection_reason', 'decision_notified_at', 'demoted_until',
+        'reviewed_at', 'rejection_reason', 'decision_notified_at', 'demoted_until', 'cancellation_policy',
     ];
 
     protected $hidden = ['departure_point'];

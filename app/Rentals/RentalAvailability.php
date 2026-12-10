@@ -5,6 +5,7 @@ namespace App\Rentals;
 use App\Models\DeliveryType;
 use App\Models\Order;
 use App\Models\Rental;
+use App\Models\RentalExtension;
 use App\Models\RentalListing;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
@@ -26,6 +27,19 @@ class RentalAvailability
     public function isFree(RentalListing $listing, Carbon $start, Carbon $end, ?int $exceptRentalId = null): bool
     {
         return $this->constrain(RentalListing::query(), $start, $end, $exceptRentalId)->whereKey($listing->id)->exists();
+    }
+
+    /**
+     * Jours ajoutés par une prolongation (et leur remise en état) libres pour le véhicule et le chauffeur, en dehors
+     * de la location elle-même.
+     */
+    public function isFreeForExtension(Rental $rental, Carbon $newEnd): bool
+    {
+        $turnaround = (int) $rental->end_date->diffInDays($rental->blocked_until);
+        $from = $rental->end_date->copy()->addDay();
+
+        return $this->constrain(RentalListing::query(), $from, $newEnd, $rental->id, $newEnd->copy()->addDays($turnaround)->toDateString())
+            ->whereKey($rental->rental_listing_id)->exists();
     }
 
     /**
@@ -87,14 +101,17 @@ class RentalAvailability
         return array_keys($days);
     }
 
-    private function constrain(Builder $listings, Carbon $start, Carbon $end, ?int $exceptRentalId): Builder
+    private function constrain(Builder $listings, Carbon $start, Carbon $end, ?int $exceptRentalId, ?string $frozen = null): Builder
     {
         [$from, $to] = [$start->toDateString(), $end->toDateString()];
         $others = fn () => Rental::query()->whereIn('rentals.status', Rental::ACTIVE)
             ->when($exceptRentalId, fn ($q) => $q->where('rentals.id', '<>', $exceptRentalId));
+        $extensions = fn () => $this->pendingExtensions()
+            ->when($exceptRentalId, fn ($q) => $q->where('rentals.id', '<>', $exceptRentalId));
 
         // Une réservation existante garde la remise en état fixée à sa création
-        $frozen = $exceptRentalId ? Rental::whereKey($exceptRentalId)->first()?->blocked_until->toDateString() : null;
+        $frozen ??= $exceptRentalId ? Rental::whereKey($exceptRentalId)->first()?->blocked_until->toDateString() : null;
+        $vehicleUntil = $frozen !== null ? '?::date' : '?::date + rental_listings.turnaround_days';
 
         return $listings
             // Véhicule : remise en état des autres réservations et de celle-ci comprises
@@ -103,6 +120,13 @@ class RentalAvailability
                     fn ($q) => $q->where('rentals.start_date', '<=', $frozen),
                     fn ($q) => $q->whereRaw('rentals.start_date <= ?::date + rental_listings.turnaround_days', [$to]))
                 ->where('rentals.blocked_until', '>=', $from)->toBase())
+            // Prolongations en attente : leurs jours sont retenus jusqu'à la réponse du chauffeur
+            ->whereNotExists($extensions()->whereColumn('rentals.engin_id', 'rental_listings.engin_id')
+                ->whereRaw("rental_extensions.previous_end_date + 1 <= {$vehicleUntil}", [$frozen ?? $to])
+                ->whereRaw('rental_extensions.new_end_date + (rentals.blocked_until - rentals.end_date) >= ?::date', [$from]))
+            ->whereNotExists($extensions()->whereColumn('rentals.driver_id', 'rental_listings.driver_id')
+                ->whereRaw('rental_extensions.previous_end_date + 1 <= ?::date', [$to])
+                ->where('rental_extensions.new_end_date', '>=', $from))
             ->whereNotExists(fn ($q) => $q->select(DB::raw(1))->from('rental_unavailabilities')
                 ->whereColumn('rental_unavailabilities.rental_listing_id', 'rental_listings.id')
                 ->where('rental_unavailabilities.start_date', '<=', $to)
@@ -116,6 +140,16 @@ class RentalAvailability
                 $this->rides()->whereColumn('orders.driver_id', 'rental_listings.driver_id')
                     ->whereRaw($this->orderWindowEndSql().' >= ?::date', [...$this->orderWindowEndBindings(), $from])->toBase()
             ));
+    }
+
+    /** Prolongations en attente de réponse, avec leur location (pour le véhicule et le chauffeur). */
+    private function pendingExtensions(): \Illuminate\Database\Query\Builder
+    {
+        return DB::table('rental_extensions')->select(DB::raw(1))
+            ->join('rentals', 'rentals.id', '=', 'rental_extensions.rental_id')
+            ->where('rental_extensions.status', RentalExtension::PENDING)
+            ->where('rental_extensions.respond_by', '>', now())
+            ->whereIn('rentals.status', Rental::ACTIVE);
     }
 
     private function overlapping(Builder $rentals, Carbon $from, Carbon $to): Builder
@@ -169,6 +203,10 @@ class RentalAvailability
                 ->get()->map(fn (Rental $r) => [$r->start_date, $r->blocked_until]))
             ->concat($this->overlapping(Rental::query(), $first, $last)->where('driver_id', $listing->driver_id)
                 ->get()->map(fn (Rental $r) => [$r->start_date, $r->end_date]))
+            ->concat(RentalExtension::where('status', RentalExtension::PENDING)->where('respond_by', '>', now())
+                ->whereHas('rental', fn ($q) => $q->whereIn('status', Rental::ACTIVE)
+                    ->where(fn ($r) => $r->where('engin_id', $listing->engin_id)->orWhere('driver_id', $listing->driver_id)))
+                ->get()->map(fn (RentalExtension $e) => [$e->previous_end_date->copy()->addDay(), $e->new_end_date]))
             ->concat($listing->unavailabilities()->where('start_date', '<=', $to)->where('end_date', '>=', $from)
                 ->get()->map(fn ($u) => [$u->start_date, $u->end_date]))
             ->concat($this->legacyRentals($from, $to)->where('driver_id', $listing->driver_id)->with('orderItems')

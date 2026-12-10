@@ -201,8 +201,6 @@ class RentalSearchTest extends TestCase
     /** @test */
     public function invalid_searches_are_rejected()
     {
-        $this->search(['end_date' => '2026-12-22'])->assertStatus(422)
-            ->assertJsonPath('message', "Les locations de plus de 7 jours se font encore par l'ancien parcours");
         $this->search(['start_date' => '2026-12-08', 'end_date' => '2026-12-09'])->assertStatus(422);
         $this->search(['end_date' => '2026-12-14'])->assertStatus(422);
         $this->search(['shift' => 'matin'])->assertStatus(422);
