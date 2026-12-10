@@ -256,7 +256,7 @@ abstract class NearestDriverAssignmentService
             ->selectRaw('ST_Distance(last_location::geography, ST_SetSRID(ST_MakePoint(?, ?), 4326)::geography) as distance', [$longitude, $latitude])
             ->whereRaw('is_available = true')
             ->whereRaw('is_active = true')
-            ->whereRaw("updated_at >= NOW() - INTERVAL '{$this->maxUpdateTime} MINUTE'")
+            ->where('drivers.updated_at', '>=', now()->subMinutes($this->maxUpdateTime))
             ->whereJsonContains('services', $service_slug)
             ->withoutClosedInvitationFor($orderId)
 
