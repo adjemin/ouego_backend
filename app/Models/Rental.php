@@ -47,7 +47,7 @@ class Rental extends Model
         'payment_expires_at', 'payment_id', 'respond_by', 'confirmed_at', 'designated_driver_name',
         'designated_driver_phone', 'delivered_at', 'received_at', 'returned_at', 'finished_at', 'cancelled_at',
         'cancelled_by', 'cancel_reason', 'refund_amount', 'cancel_notified_at', 'no_show_alerted_at',
-        'delivery_reminded_at',
+        'delivery_reminded_at', 'cancellation_policy', 'stop_day', 'stopped_at', 'stopped_by', 'stop_reason',
     ];
 
     protected $casts = [
@@ -85,6 +85,8 @@ class Rental extends Model
         'cancel_notified_at' => 'datetime',
         'no_show_alerted_at' => 'datetime',
         'delivery_reminded_at' => 'datetime',
+        'stop_day' => 'date:Y-m-d',
+        'stopped_at' => 'datetime',
     ];
 
     public static function generateReference(): string
@@ -131,9 +133,30 @@ class Rental extends Model
         return $this->belongsTo(Customer::class)->withTrashed();
     }
 
+    /** Facture de la période 1. */
     public function invoice(): HasOne
     {
-        return $this->hasOne(Invoice::class);
+        return $this->hasOne(Invoice::class)->oldestOfMany();
+    }
+
+    public function invoices(): HasMany
+    {
+        return $this->hasMany(Invoice::class)->orderBy('id');
+    }
+
+    public function periods(): HasMany
+    {
+        return $this->hasMany(RentalPeriod::class)->orderBy('sequence');
+    }
+
+    public function extensions(): HasMany
+    {
+        return $this->hasMany(RentalExtension::class)->orderBy('id');
+    }
+
+    public function stopRequests(): HasMany
+    {
+        return $this->hasMany(RentalStopRequest::class)->orderBy('id');
     }
 
     /** Paiement réussi ; vide tant que le client n'a pas payé. */

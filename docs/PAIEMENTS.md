@@ -310,20 +310,42 @@ retraits ne passent `FAILED`.
 La facture d'une location a `order_source = 'rentals'`, un `rental_id` et **`order_id` vide** : elle n'est jamais prise
 pour celle d'une commande. Le client a 30 min pour lancer le paiement, puis le chauffeur a 2 h pour répondre.
 
+### Échéancier
+
+Une location est découpée en périodes de 7 jours (`rental_periods`), chacune avec **sa facture** (`invoices.rental_period_id`)
+et son paiement. Il n'y a pas de facture globale : la location porte le récapitulatif. La première période comprend la
+livraison et la commission, et se paie à la réservation. Les suivantes se paient au plus tard la veille de leur premier
+jour à 18h ; rappels 3 jours puis 1 jour avant, à 10h. Période non payée à l'échéance : elle et les suivantes passent
+`CANCELLED` et la location s'arrête au dernier jour payé. Un paiement confirmé sur une période déjà annulée est remboursé
+en entier.
+
+Exemple, 17 jours à 50 000 avec 24 000 de livraison et 5 000 de commission : 374 000 à la réservation, 350 000 puis
+150 000. Versements : 369 000, 350 000 et 150 000.
+
 ### Argent
+
+Politique d'annulation de l'annonce, figée à la réservation (`rentals.cancellation_policy`) : `flexible` 24 h / 10 %,
+`standard` 48 h / 30 %, `strict` 7 jours / 50 %. Le pourcentage gardé porte sur la location de la **première période**.
 
 | Cas | Remboursé au client | Portefeuille du chauffeur |
 |---|---|---|
-| Location terminée | 0 | total − commission, 24 h après la fin |
-| Refus, 2 h sans réponse, véhicule jamais livré | 100 % | 0 |
-| Client, plus de 48 h avant le début | 100 % | 0 |
-| Client, 48 h ou moins avant le début | livraison + 70 % de la location | 30 % − commission, 24 h après |
+| Location terminée | 0 | chaque période − commission (sur la 1re), 24 h après la fin de la période |
+| Refus, 2 h sans réponse, véhicule jamais livré | 100 % des périodes payées | 0 |
+| Client, avant le délai de la politique | 100 % | 0 |
+| Client, après ce délai, avant livraison | tout sauf la part gardée de la 1re période | part gardée − commission, 24 h après |
 | Chauffeur, après avoir accepté | 100 % | − `RENTAL_DRIVER_CANCEL_PENALTY` |
+| Arrêt en cours (client, admin, demande du chauffeur validée) | jours payés après le jour de l'arrêt, jamais la livraison | jours utilisés ; pénalité si l'admin l'applique à une demande du chauffeur |
+| Période non payée | 0 | jours payés |
 
-Le remboursement suit le §6 (`payment_refunds`). S'il est partiel, la facture reste `PAID`. Les versements sont dans
-`rental_payouts` : `PENDING` → `PAID`, ou `HELD` (bloqué) et `CANCELLED` depuis le dashboard. Un versement bloqué n'est
-jamais crédité tant qu'un super-admin ne le débloque pas. Si la commission couvre tout le prix, il n'y a pas de versement :
-la location est clôturée au même moment.
+Un remboursement est réparti par période (`rental_periods.refund_amount`), de la dernière à la première, chacune plafonnée
+à son paiement : un `payment_refunds` par paiement (§6). S'il est partiel, la facture reste `PAID`. Les versements sont
+dans `rental_payouts`, **un par période** (`rental_period_id`) : `PENDING` → `PAID`, ou `HELD` (bloqué) et `CANCELLED`
+depuis le dashboard. Un versement bloqué n'est jamais crédité tant qu'un super-admin ne le débloque pas. La location passe
+`CLOSED` quand plus aucun versement n'est `PENDING` ou `HELD` ; sans aucun versement, 24 h après la fin.
+
+**Prolongation** : au prix de l'annonce le jour de la demande, sans commission ni livraison ; nouvelles périodes (ou la
+dernière complétée si elle n'est ni payée ni commencée). **Arrêt** : `rentals.stop_day`, `stopped_by`, `stop_reason` ;
+les demandes des chauffeurs sont dans `rental_stop_requests`, décidées dans le dashboard et appliquées par le cron.
 
 Dès la livraison déclarée et tant que le chauffeur n'est pas payé, un super-admin peut annuler la location et rembourser le
 client à 100 % depuis le dashboard (véhicule déclaré livré mais jamais venu, par exemple).
@@ -333,6 +355,9 @@ client à 100 % depuis le dashboard (véhicule déclaré livré mais jamais venu
 - « Location : véhicule non livré le premier jour » : appeler le chauffeur et le client. Sans action, la réservation est
   annulée et remboursée 24 h après la fin des dates. Le chauffeur peut déclarer la livraison jusque-là.
 - « Location : retour non déclaré » : vérifier avec le client avant le versement, dû 24 h plus tard.
+
+Avertissement (`warning`) : « Location : arrêt validé mais non appliqué » — la location était déjà terminée quand le cron
+a lu la décision ; rien n'a changé.
 
 ### Settings
 
@@ -365,6 +390,8 @@ WHERE NOT EXISTS (SELECT 1 FROM settings s WHERE s.name = v.name);
    par chauffeur. À lancer quand l'app chauffeur sait afficher les annonces.
 6. Valider les annonces dans le dashboard.
 7. Publier les apps mobiles, puis passer `RENTAL_MARKETPLACE_ENABLED` à `1`. Effet en 5 minutes au plus. À partir de là,
-   les anciennes versions de l'app ne peuvent plus créer de location de 7 jours ou moins.
+   les anciennes versions de l'app ne peuvent plus créer de location, quelle que soit sa durée.
+
+La migration de l'étape 2 crée la période 1 de chaque location existante, avec sa facture et son versement.
 
 Remettre `0` ferme la recherche et les nouvelles réservations ; celles en cours vont à leur terme.

@@ -8,6 +8,7 @@ use App\Models\Invoice;
 use App\Models\Payment;
 use App\Models\Rental;
 use App\Models\RentalListing;
+use App\Models\RentalPeriod;
 use App\Payments\PaymentGatewayManager;
 use App\Payments\PaymentService;
 use App\Payments\PhoneNumber;
@@ -38,6 +39,7 @@ class RentalBooking
         private RentalCancellation $cancellation,
         private PaymentService $payments,
         private PaymentGatewayManager $gateways,
+        private RentalSchedule $schedule,
     ) {
     }
 
@@ -111,6 +113,11 @@ class RentalBooking
      */
     public function onPaid(Invoice $invoice, Payment $payment): ?Closure
     {
+        $period = $invoice->rental_period_id ? RentalPeriod::find($invoice->rental_period_id) : null;
+        if ($period && $period->sequence > 1) {
+            return app(RentalPeriods::class)->onPaid($period, $payment);
+        }
+
         $rental = Rental::whereKey($invoice->rental_id)->lockForUpdate()->first();
         if (! $rental) {
             Log::critical('Paiement réussi sur une facture sans location', ['payment_id' => $payment->id, 'invoice_id' => $invoice->id]);
@@ -119,9 +126,12 @@ class RentalBooking
         }
 
         $rental->payment_id = $payment->id;
+        $first = $rental->periods()->where('sequence', 1)->lockForUpdate()->first();
+        $first?->fill(['payment_id' => $payment->id]);
 
         if ($rental->status === Rental::CANCELLED) {
             $rental->fill(['refund_amount' => (int) $payment->amount])->save();
+            $first?->fill(['refund_amount' => (int) $payment->amount])->save();
 
             return fn () => $this->cancellation->refundIfDue($rental);
         }
@@ -135,6 +145,7 @@ class RentalBooking
                 'cancel_reason' => $reason,
                 'refund_amount' => (int) $payment->amount,
             ])->save();
+            $first?->fill(['status' => RentalPeriod::CANCELLED, 'refund_amount' => (int) $payment->amount])->save();
             $rental->recordHistory(Rental::CANCELLED, 'system', null, $reason);
 
             return function () use ($rental) {
@@ -143,6 +154,7 @@ class RentalBooking
             };
         }
 
+        $first?->fill(['status' => RentalPeriod::PAID])->save();
         $rental->fill([
             'status' => Rental::REQUESTED,
             // Le chauffeur répond au plus tard à la fin du premier jour
@@ -235,6 +247,7 @@ class RentalBooking
             'site_longitude' => $data['longitude'],
             'site_city' => $offer->siteCity,
             'conditions_snapshot' => $listing->conditions,
+            'cancellation_policy' => $listing->cancellation_policy,
             'is_out_of_city' => $offer->isOutOfCity,
             'driver_expenses_per_day' => $offer->driverExpensesPerDay,
             'status' => Rental::PAYMENT_PENDING,
@@ -242,21 +255,7 @@ class RentalBooking
         ]);
         $rental->recordHistory(Rental::PAYMENT_PENDING, 'customer', $customer->id);
 
-        // order_id reste vide : cette facture ne peut pas être prise pour celle d'une commande
-        Invoice::create([
-            'rental_id' => $rental->id,
-            'order_source' => 'rentals',
-            'customer_id' => $customer->id,
-            'reference' => 'RENTAL-'.$rental->reference,
-            'subtotal' => $rental->rental_amount,
-            'fees_delivery' => $rental->delivery_amount,
-            'total' => $rental->total_amount,
-            'status' => Invoice::UNPAID,
-            'is_paid_by_customer' => false,
-            'currency_code' => 'XOF',
-            'driver_due' => $rental->driver_amount,
-            'service_due' => $rental->commission_amount,
-        ]);
+        $this->schedule->createPeriods($rental, $start, $end, $rental->unit_price, 1, true);
 
         return $rental->fresh();
     }

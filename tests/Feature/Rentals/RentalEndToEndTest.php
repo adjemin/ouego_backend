@@ -2,21 +2,28 @@
 
 namespace Tests\Feature\Rentals;
 
+use App\Jobs\ProcessRefund;
+use App\Jobs\SendSms;
 use App\Models\Engin;
 use App\Models\Payment;
+use App\Models\Rental;
 use App\Models\RentalListing;
+use App\Models\RentalPayout;
 use App\Models\Transaction;
 use App\Models\TypeEnginModel;
 use App\Payments\Data\GatewayPaymentStatus;
 use Carbon\Carbon;
+use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
 use Tests\Support\CreatesRentals;
+use Tests\Support\DrivesLongRentals;
 use Tests\TestCase;
 
 /** Tout le parcours, par HTTP et commandes seulement. */
 class RentalEndToEndTest extends TestCase
 {
     use CreatesRentals;
+    use DrivesLongRentals;
 
     /** @test */
     public function from_listing_to_payout()
@@ -85,5 +92,26 @@ class RentalEndToEndTest extends TestCase
         $this->assertEquals(169000, $driver->fresh()->current_balance);
         $this->assertSame($rentalId, Transaction::sole()->rental_id);
         $asCustomer()->getJson("/api/v1/rentals/{$rentalId}")->assertJsonPath('data.status', 'CLOSED');
+    }
+
+    /** @test */
+    public function long_rental_end_to_end()
+    {
+        Bus::fake([SendSms::class, ProcessRefund::class]);
+        $rental = $this->deliveredLongRental();
+
+        $this->processAt('2026-12-21 10:00:00');
+        $this->confirmPayment($this->payPeriod($rental, 2));
+        $this->processAt('2026-12-28 10:00:00');
+        $this->confirmPayment($this->payPeriod($rental, 3));
+        Carbon::setTestNow('2026-12-31 18:00:00');
+        $this->returnVehicle($rental)->assertOk();
+        $this->actingAs($rental->customer, 'api-customers')->putJson("/api/v1/rentals/{$rental->id}/confirm-reception")->assertOk();
+        $this->processAt('2027-01-02 10:00:00');
+
+        $this->assertSame([369000, 350000, 150000], RentalPayout::orderBy('sequence')->pluck('amount')->all());
+        $this->assertSame([RentalPayout::PAID], RentalPayout::distinct()->pluck('status')->all());
+        $this->assertSame(Rental::CLOSED, $rental->fresh()->status);
+        $this->assertEquals(869000, $rental->driver->fresh()->current_balance);
     }
 }

@@ -112,7 +112,6 @@ class RentalBookingTest extends TestCase
     {
         return [
             'conditions non acceptées' => [['accept_conditions' => false]],
-            'plus de 7 jours' => [['end_date' => '2026-12-22']],
             'date passée' => [['start_date' => '2026-12-08', 'end_date' => '2026-12-09']],
             'sans adresse' => [['site_address' => '']],
             'sans total affiché' => [['expected_total' => null]],

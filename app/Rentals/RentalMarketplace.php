@@ -11,8 +11,8 @@ use App\Rentals\Exceptions\RentalRefused;
  */
 class RentalMarketplace
 {
-    /** Au-delà, la location passe encore par l'ancien parcours (commande). */
-    public const MAX_DAYS = 7;
+    /** Longueur d'une période de paiement ; la location de plus de 7 jours se paie période par période. */
+    public const PERIOD_DAYS = 7;
 
     public static function isEnabled(): bool
     {

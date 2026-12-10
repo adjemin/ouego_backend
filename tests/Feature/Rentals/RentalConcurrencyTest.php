@@ -4,9 +4,13 @@ namespace Tests\Feature\Rentals;
 
 use App\Models\Customer;
 use App\Models\Rental;
+use App\Models\RentalExtension;
 use App\Rentals\Exceptions\RentalRefused;
 use App\Rentals\RentalBooking;
+use App\Rentals\RentalExtensions;
+use App\Jobs\SendSms;
 use Carbon\Carbon;
+use Illuminate\Support\Facades\Bus;
 use Tests\Support\CreatesRentals;
 use Tests\Support\RunsConcurrently;
 use Tests\TestCase;
@@ -38,5 +42,31 @@ class RentalConcurrencyTest extends TestCase
             $results,
         );
         $this->assertSame(1, Rental::count());
+    }
+
+    /** @test */
+    public function an_extension_and_a_booking_on_the_same_days_give_one_winner()
+    {
+        Carbon::setTestNow('2026-12-09 10:00:00');
+        $this->openMarketplace();
+        $this->fakeGoogle(12);
+        $listing = $this->listing(['max_days' => null]);
+        $rental = $this->rental(Rental::ONGOING, [
+            'rental_listing_id' => $listing->id, 'start_date' => '2026-12-08', 'end_date' => '2026-12-10', 'blocked_until' => '2026-12-10',
+        ]);
+        $customer = $this->rentalCustomer();
+        Bus::fake([SendSms::class]);
+
+        $results = $this->race(
+            fn () => app(RentalExtensions::class)->request($rental, Carbon::parse('2026-12-12'), 100000)->status,
+            fn () => app(RentalBooking::class)->create($customer, $listing, [
+                'start_date' => '2026-12-11', 'end_date' => '2026-12-13', 'shift' => 'day', 'site_address' => 'Cocody',
+                'latitude' => 5.36, 'longitude' => -3.98, 'accept_driver_expenses' => false, 'expected_total' => 174000,
+                'listing_revision' => $listing->revision,
+            ])->status,
+        );
+
+        $won = array_values(array_filter($results, fn (string $r) => in_array($r, [RentalExtension::PENDING, Rental::PAYMENT_PENDING], true)));
+        $this->assertCount(1, $won, implode(' | ', $results));
     }
 }

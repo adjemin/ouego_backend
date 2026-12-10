@@ -9,7 +9,7 @@ use App\Models\TypeEnginModel;
 use Illuminate\Testing\TestResponse;
 use Tests\Feature\Orders\Aggregats\AggregatOrderTestCase;
 
-/** Ouverture du nouveau parcours : l'ancien ne garde que les locations de plus de 7 jours. */
+/** Ouverture du nouveau parcours : l'ancien ne prend plus aucune location. */
 class LegacyRentalGateTest extends AggregatOrderTestCase
 {
     protected function setUp(): void
@@ -38,19 +38,26 @@ class LegacyRentalGateTest extends AggregatOrderTestCase
     }
 
     /** @test */
+    public function long_rentals_leave_the_old_flow_too()
+    {
+        $this->open(false);
+        $this->rent('2026-10-29')->assertOk();
+        $count = Order::count();
+
+        $this->open(true);
+        $this->rent('2026-10-29')->assertStatus(400)->assertJsonPath('message', "Mettez à jour l'application pour louer un véhicule");
+        $this->assertSame($count, Order::count());
+    }
+
+    /** @test */
     public function short_rentals_leave_the_old_flow_once_the_marketplace_is_open()
     {
         $this->open(false);
         $this->rent('2026-10-16')->assertOk();
-        $before = Order::findOrFail($this->rent('2026-10-17')->assertOk()->json('data.id'))->invoice->total;
         $count = Order::count();
 
         $this->open(true);
         $this->rent('2026-10-16')->assertStatus(400)->assertJsonPath('message', "Mettez à jour l'application pour louer un véhicule");
         $this->assertSame($count, Order::count());
-
-        $after = Order::findOrFail($this->rent('2026-10-17')->assertOk()->json('data.id'))->invoice->total;
-        $this->assertEquals($before, $after);
-        $this->assertEquals(280000, $after);
     }
 }

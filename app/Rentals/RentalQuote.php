@@ -16,7 +16,11 @@ final class RentalQuote
         public readonly int $commissionAmount,
         public readonly int $driverAmount,
     ) {
+        $this->firstPaymentAmount = min($days, RentalMarketplace::PERIOD_DAYS) * $unitPrice + $deliveryAmount;
     }
+
+    /** Payé à la réservation : la période 1 (7 jours au plus) et la livraison. */
+    public readonly int $firstPaymentAmount;
 
     /** Clés identiques aux colonnes de rentals. */
     public function toArray(): array

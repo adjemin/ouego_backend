@@ -20,11 +20,12 @@ class Invoice extends Model
     public $table = 'invoices';
 
     // Le JSON des commandes envoyé aux apps ne change pas
-    protected $hidden = ['rental_id'];
+    protected $hidden = ['rental_id', 'rental_period_id'];
 
     public $fillable = [
         'order_id',
         'rental_id',
+        'rental_period_id',
         'customer_id',
         'order_source',
         'reference',
@@ -45,6 +46,7 @@ class Invoice extends Model
     protected $casts = [
         'order_id' => 'integer',
         'rental_id' => 'integer',
+        'rental_period_id' => 'integer',
         'customer_id' => 'integer',
         'order_source' => 'string',
         'reference' => 'string',

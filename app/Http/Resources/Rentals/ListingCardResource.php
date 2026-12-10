@@ -35,6 +35,8 @@ class ListingCardResource extends JsonResource
             'day_price' => $this->day_price,
             'night_price' => $this->night_price,
             'total_amount' => $this->offer->quote?->totalAmount,
+            'first_payment_amount' => $this->offer->quote?->firstPaymentAmount,
+            'periods_count' => count($this->offer->paymentSchedule),
             'currency_code' => 'XOF',
             'is_payable_online' => $this->offer->isPayableOnline,
             'is_out_of_city' => $this->offer->isOutOfCity,

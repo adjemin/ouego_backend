@@ -25,6 +25,7 @@ class DriverListingResource extends JsonResource
             'day_price' => $this->day_price,
             'night_price' => $this->night_price,
             'min_days' => $this->min_days,
+            'cancellation_policy' => $this->cancellation_policy,
             'max_days' => $this->max_days,
             'turnaround_days' => $this->turnaround_days,
             'condition' => $this->condition,

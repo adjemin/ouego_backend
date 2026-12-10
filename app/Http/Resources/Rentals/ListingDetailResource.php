@@ -3,6 +3,7 @@
 namespace App\Http\Resources\Rentals;
 
 use App\Models\RentalListing;
+use App\Rentals\CancellationPolicy;
 use App\Rentals\RentalOffer;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
@@ -33,10 +34,11 @@ class ListingDetailResource extends ListingCardResource
             'unavailable_days' => $this->unavailableDays,
             // La part d'Ouego et celle du chauffeur ne sont pas montrées au client
             'price' => $quote ? Arr::except($quote->toArray(), ['commission_amount', 'driver_amount']) : null,
-            'payment_schedule' => $quote ? [['label' => 'À la réservation', 'amount' => $quote->totalAmount]] : [],
+            'first_payment_amount' => $quote?->firstPaymentAmount,
+            'payment_schedule' => $this->offer->paymentSchedule,
             'cancellation_policy' => [
-                'code' => 'standard',
-                'text' => 'Remboursement intégral plus de 48 h avant le début. Ensuite, la livraison et 70 % de la location sont remboursées.',
+                'code' => $this->cancellation_policy,
+                'text' => CancellationPolicy::describe($this->cancellation_policy),
             ],
         ];
     }
