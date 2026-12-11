@@ -31,6 +31,7 @@ n'est pas payée.
 | `APP_PAYMENT_RETURN_DEEPLINK_CUSTOMER` | lien de retour vers l'app client, ex. `ouego://payment` |
 | `APP_PAYMENT_RETURN_DEEPLINK_DRIVER` | lien de retour vers l'app chauffeur |
 | `PAYMENT_TEST_AMOUNT` | **environnement de test uniquement** : montant fixe (ex. `100`) encaissé à la place du total, voir §5 |
+| `PAYMENT_SIMULATION_ENABLED` | **environnement de test uniquement** : `true` autorise l'opérateur simulé, voir §5 |
 
 Un opérateur dont une clé manque est considéré comme **non configuré** : `GET /api/v1/payments/methods` et les
 paiements répondent 503 « Le paiement en ligne est momentanément indisponible ».
@@ -136,6 +137,25 @@ recherche de chauffeur). Chaque paiement concerné est journalisé (« Paiement 
 6. Abandonner un paiement : il doit passer `EXPIRED` après 30 min.
 
 Le magasin doit avoir un **solde suffisant** pour payer les remboursements : sinon ils échouent (voir §6).
+
+### Sans opérateur : paiements simulés
+
+Pour tester sans Jèko (opérateur indisponible, pas de clés), l'opérateur `simulation` remplace la page de paiement par
+une page OUEGO avec deux boutons, **Payer** et **Faire échouer le paiement**. Le clic suit le vrai parcours : facture
+`PAID`, recherche de chauffeur, portefeuille crédité, retour vers l'app. Ne rien faire teste l'expiration (30 min).
+
+1. Définir `PAYMENT_SIMULATION_ENABLED=true` sur **api**, **worker** et **cron**.
+2. `UPDATE settings SET value = 'simulation' WHERE name = 'PAYMENT_ACTIVE_PROVIDER';` (ou l'`INSERT` du §2 avec
+   `'simulation'` si le setting n'existe pas). Effet en 5 minutes au plus, immédiat après `php artisan cache:clear`.
+
+- Refusé si `APP_ENV=production` : paiements en 503 et page en 404, même avec la variable définie.
+- `APP_URL` doit commencer par `https://` sur un environnement hébergé, sinon `payment_url` est en `http://`.
+- Les remboursements et les retraits chauffeur sont simulés aussi : acceptés, puis confirmés par
+  `payments:reconcile`. Le worker et le cron doivent donc tourner.
+- **Les soldes crédités sont fictifs mais bien en base.** Avant de réactiver Jèko sur la même base, remettre à zéro les
+  portefeuilles concernés et clore les retraits en cours, sinon un chauffeur pourrait retirer du vrai argent.
+- Pour revenir à Jèko : remettre le setting à `'jeko'`. Garder la variable à `true` jusqu'à la fin des remboursements et
+  retraits simulés en cours, qui échoueraient sinon.
 
 ## 6. Remboursements
 
