@@ -145,6 +145,10 @@ class DriverListingTest extends TestCase
         $response = $this->api('PUT', "/{$listing->id}/submit")->assertStatus(422);
 
         $this->assertContains($missing, $response->json('data.missing'));
+        // Chaque élément manquant est expliqué, et le message affiché le reprend
+        $detail = collect($response->json('data.missing_details'))->firstWhere('code', $missing);
+        $this->assertNotEmpty($detail['message']);
+        $this->assertStringContainsString($detail['message'], $response->json('message'));
         $this->assertSame(RentalListing::DRAFT, $listing->fresh()->status);
     }
 
@@ -168,6 +172,83 @@ class DriverListingTest extends TestCase
             'prix au km du modèle' => ['model_km_price', [], [], null, ['transport_km_price' => null]],
             'modèle' => ['model', [], ['type_engin_model_slug' => null]],
         ];
+    }
+
+    /**
+     * @test
+     * @dataProvider explainedGaps
+     */
+    public function the_driver_is_told_what_to_fix_and_where(array $carAttrs, array $modelAttrs, string $target, string $expected)
+    {
+        $listing = $this->own(['status' => RentalListing::DRAFT, 'city' => 'Abidjan']);
+        Engin::whereKey($listing->engin_id)->update($carAttrs + ['updated_at' => now()]);
+        TypeEnginModel::where('slug', '6-roues-8m3')->update($modelAttrs + ['updated_at' => now()]);
+
+        $response = $this->api('PUT', "/{$listing->id}/submit")->assertStatus(422)
+            ->assertJsonPath('data.missing_details.0.target', $target);
+
+        $this->assertStringStartsWith($expected, $response->json('message'));
+        $this->assertStringContainsString($target === 'support' ? 'contacter le support' : '« Mes véhicules »', $response->json('message'));
+    }
+
+    public static function explainedGaps(): array
+    {
+        return [
+            'année' => [['date_mise_en_production' => null], [], 'vehicle', 'Année de mise en circulation manquante'],
+            'numéro seul' => [['numero_carte_grise' => null], [], 'vehicle', 'Numéro de carte grise manquant'],
+            'photo seule' => [['car_docs' => '[]'], [], 'vehicle', 'Photo de la carte grise manquante'],
+            'numéro et photo' => [['numero_carte_grise' => null, 'car_docs' => null], [], 'vehicle', 'Carte grise manquante'],
+            'prix au km' => [[], ['transport_km_price' => null], 'support', 'Le prix au kilomètre'],
+        ];
+    }
+
+    /** @test */
+    public function a_vehicle_is_checked_before_creating_its_listing()
+    {
+        $listing = $this->own(['status' => RentalListing::DRAFT]);
+        $car = $listing->engin;
+        $path = "/check-vehicle/{$car->id}";
+
+        // Une annonce existe déjà : l'app la rouvre
+        $this->api('GET', $path)->assertOk()->assertJsonPath('message', 'Ce véhicule a déjà une annonce')
+            ->assertJsonPath('data', ['can_create' => false, 'listing' => ['id' => $listing->id, 'status' => 'DRAFT'], 'missing_details' => []]);
+
+        $listing->photos()->delete();
+        RentalListing::whereKey($listing->id)->delete();
+        $this->api('GET', $path)->assertOk()
+            ->assertJsonPath('data', ['can_create' => true, 'listing' => null, 'missing_details' => []]);
+
+        TypeEnginModel::where('slug', '6-roues-8m3')->update(['transport_km_price' => null]);
+        $this->api('GET', $path)->assertOk()->assertJsonPath('data.can_create', false)
+            ->assertJsonPath('data.missing_details.0.target', 'support');
+
+        $bare = Engin::create(['driver_id' => $this->driver->id]);
+        $response = $this->api('GET', "/check-vehicle/{$bare->id}")->assertOk()->assertJsonPath('data.can_create', false);
+        $this->assertSame(['year', 'immatriculation', 'carte_grise', 'model'], array_column($response->json('data.missing_details'), 'code'));
+        $this->assertStringContainsString('Carte grise manquante', $response->json('message'));
+        // La vérification n'écrit rien
+        $this->assertFalse(RentalListing::where('engin_id', $bare->id)->exists());
+    }
+
+    /** @test */
+    public function only_the_owner_checks_a_vehicle()
+    {
+        $this->api('GET', "/check-vehicle/{$this->listing()->engin_id}")->assertNotFound()
+            ->assertJsonPath('message', 'Véhicule introuvable');
+        $this->app['auth']->forgetGuards();
+        $this->getJson(self::URL.'/check-vehicle/1')->assertUnauthorized();
+    }
+
+    /** @test */
+    public function vehicle_gaps_are_known_as_soon_as_the_draft_is_created()
+    {
+        $car = Engin::create(['driver_id' => $this->driver->id]);
+
+        $response = $this->api('POST', '', ['engin_id' => $car->id])->assertOk();
+        $vehicle = collect($response->json('data.missing_details'))->where('target', 'vehicle')->pluck('code')->all();
+        $this->assertEqualsCanonicalizing(['year', 'immatriculation', 'carte_grise', 'model'], $vehicle);
+
+        $this->api('GET', "/{$this->own()->id}")->assertOk()->assertJsonPath('data.missing_details', []);
     }
 
     /** @test */

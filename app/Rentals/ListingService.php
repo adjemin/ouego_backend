@@ -37,10 +37,7 @@ class ListingService
 
     public function create(Driver $driver, array $data): RentalListing
     {
-        $car = Engin::whereKey($data['engin_id'])->where('driver_id', (string) $driver->id)->first();
-        if (! $car) {
-            throw new RentalRefused('Véhicule introuvable', 404);
-        }
+        $car = $this->ownCar($driver, (int) $data['engin_id']);
 
         try {
             return DB::transaction(function () use ($driver, $car, $data) {
@@ -167,7 +164,6 @@ class ListingService
     public function missing(RentalListing $listing): array
     {
         $car = $listing->engin()->first();
-        $model = $car?->type_engin_model_slug ? TypeEnginModel::where('slug', $car->type_engin_model_slug)->first() : null;
         $positions = $listing->photos()->pluck('position');
         $conditions = $listing->conditions ?? [];
 
@@ -183,12 +179,7 @@ class ListingService
             'photos.back' => $positions->contains('back'),
             'photos.side' => $positions->contains('side'),
             'photos.interior' => $positions->contains('interior') || $positions->contains('bucket'),
-            'year' => $car?->date_mise_en_production !== null,
-            'immatriculation' => ! empty($car?->immatriculation),
-            'carte_grise' => ! empty($car?->numero_carte_grise) && ! empty($car?->car_docs),
-            'model' => $model !== null,
-            'model_km_price' => $model === null || RentalPricing::kmPrice($model) !== null,
-        ];
+        ] + $this->vehicleChecks($car);
         foreach (self::REQUIRED_CONDITIONS as $field) {
             $checks["conditions.{$field}"] = ! empty($conditions[$field]);
         }
@@ -196,10 +187,57 @@ class ListingService
         return array_keys(array_filter($checks, fn (bool $ok) => ! $ok));
     }
 
+    /** Conditions qui ne dépendent que du véhicule : vérifiables avant de créer l'annonce. */
+    private function vehicleChecks(?Engin $car): array
+    {
+        $model = $car?->type_engin_model_slug ? TypeEnginModel::where('slug', $car->type_engin_model_slug)->first() : null;
+
+        return [
+            'year' => $car?->date_mise_en_production !== null,
+            'immatriculation' => ! empty($car?->immatriculation),
+            'carte_grise' => ! empty($car?->numero_carte_grise) && ! empty($car?->car_docs),
+            'model' => $model !== null,
+            'model_km_price' => $model === null || RentalPricing::kmPrice($model) !== null,
+        ];
+    }
+
+    /**
+     * Le véhicule peut-il recevoir une annonce ? À appeler avant d'ouvrir le formulaire.
+     *
+     * @return array{can_create: bool, listing: ?array, missing_details: array}
+     */
+    public function checkVehicle(Driver $driver, int $carId): array
+    {
+        $car = $this->ownCar($driver, $carId);
+        $details = ListingGaps::explain(array_keys(array_filter($this->vehicleChecks($car), fn (bool $ok) => ! $ok)), $car);
+        $listing = RentalListing::where('engin_id', $car->id)->first();
+
+        return [
+            'can_create' => ! $details && ! $listing,
+            // Une seule annonce par véhicule : l'app rouvre celle-ci au lieu d'en créer une autre
+            'listing' => $listing?->only(['id', 'status']),
+            'missing_details' => $details,
+        ];
+    }
+
+    private function ownCar(Driver $driver, int $carId): Engin
+    {
+        return Engin::whereKey($carId)->where('driver_id', (string) $driver->id)->first()
+            ?? throw new RentalRefused('Véhicule introuvable', 404);
+    }
+
+    /** Ce qui manque, avec l'explication à afficher : connu dès le brouillon, sans attendre la soumission. */
+    public function missingDetails(RentalListing $listing): array
+    {
+        return ListingGaps::explain($this->missing($listing), $listing->engin()->first());
+    }
+
     private function assertComplete(RentalListing $listing): void
     {
-        if ($missing = $this->missing($listing)) {
-            throw new RentalRefused('Annonce incomplète', 422, ['missing' => $missing]);
+        if ($details = $this->missingDetails($listing)) {
+            throw new RentalRefused(ListingGaps::summary($details), 422, [
+                'missing' => array_column($details, 'code'), 'missing_details' => $details,
+            ]);
         }
     }
 

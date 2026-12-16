@@ -14753,6 +14753,155 @@
           ]
         },
         {
+          "name": "Vérifier un véhicule avant annonce",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/drivers/rental-listings/check-vehicle/:engin_id",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "drivers",
+                "rental-listings",
+                "check-vehicle",
+                ":engin_id"
+              ],
+              "variable": [
+                {
+                  "key": "engin_id",
+                  "value": "9"
+                }
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{driver_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "À appeler dès le choix du véhicule, avant d'ouvrir le formulaire d'annonce. `can_create` : le véhicule est complet et n'a pas encore d'annonce. `missing_details` : ce qui manque et où le corriger (`vehicle` ou `support`). `listing` : annonce existante à rouvrir.\n\n**Authentification** : Jeton **chauffeur** (`driver_token`).\n\n**Erreurs** : 404 « Véhicule introuvable »."
+          },
+          "response": [
+            {
+              "name": "200 — Véhicule prêt",
+              "originalRequest": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/api/v1/drivers/rental-listings/check-vehicle/:engin_id",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "drivers",
+                    "rental-listings",
+                    "check-vehicle",
+                    ":engin_id"
+                  ],
+                  "variable": [
+                    {
+                      "key": "engin_id",
+                      "value": "9"
+                    }
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{driver_token}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"can_create\": true,\n    \"listing\": null,\n    \"missing_details\": []\n  },\n  \"message\": \"Ce véhicule est prêt : vous pouvez créer votre annonce\"\n}"
+            },
+            {
+              "name": "200 — Véhicule incomplet",
+              "originalRequest": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/api/v1/drivers/rental-listings/check-vehicle/:engin_id",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "drivers",
+                    "rental-listings",
+                    "check-vehicle",
+                    ":engin_id"
+                  ],
+                  "variable": [
+                    {
+                      "key": "engin_id",
+                      "value": "9"
+                    }
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{driver_token}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"can_create\": false,\n    \"listing\": null,\n    \"missing_details\": [\n      {\n        \"code\": \"carte_grise\",\n        \"target\": \"vehicle\",\n        \"message\": \"Numéro de carte grise manquant : ouvrez « Mes véhicules », choisissez ce véhicule et saisissez le numéro inscrit sur la carte grise.\"\n      }\n    ]\n  },\n  \"message\": \"Numéro de carte grise manquant : ouvrez « Mes véhicules », choisissez ce véhicule et saisissez le numéro inscrit sur la carte grise.\"\n}"
+            }
+          ]
+        },
+        {
           "name": "Créer une annonce (brouillon)",
           "request": {
             "method": "POST",
@@ -15792,7 +15941,7 @@
                 }
               ]
             },
-            "description": "422 « Annonce incomplète » avec `data.missing` : liste des éléments à compléter (voir le guide).\n\n**Authentification** : Jeton **chauffeur** (`driver_token`).\n\n**Erreurs observées** : 400 « Cette annonce a déjà été soumise » ; 404 « Annonce introuvable » ; 422 « Annonce incomplète »."
+            "description": "422 si l'annonce est incomplète : `message` dit quoi corriger et où, `data.missing_details` le détaille par élément (voir le guide).\n\n**Authentification** : Jeton **chauffeur** (`driver_token`).\n\n**Erreurs observées** : 400 « Cette annonce a déjà été soumise » ; 404 « Annonce introuvable » ; 422 annonce incomplète."
           },
           "response": [
             {
@@ -16001,7 +16150,7 @@
                   "value": "application/json"
                 }
               ],
-              "body": "{\n  \"success\": false,\n  \"message\": \"Annonce incomplète\",\n  \"data\": {\n    \"missing\": [\n      \"day_price\"\n    ]\n  }\n}"
+              "body": "{\n  \"success\": false,\n  \"message\": \"Prix par jour manquant : indiquez votre prix de location par jour.\",\n  \"data\": {\n    \"missing\": [\n      \"day_price\"\n    ],\n    \"missing_details\": [\n      {\n        \"code\": \"day_price\",\n        \"target\": \"listing\",\n        \"message\": \"Prix par jour manquant : indiquez votre prix de location par jour.\"\n      }\n    ]\n  }\n}"
             }
           ]
         },

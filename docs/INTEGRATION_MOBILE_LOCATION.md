@@ -423,11 +423,15 @@ Avant la livraison, ce n'est pas un arrêt mais une annulation.
 `POST drivers/cars/create` et `PUT drivers/cars/{id}/update` acceptent `immatriculation`, `numero_carte_grise`, `brand`
 et `date_mise_en_production` (`2020` ou `2020-05-01`). Immatriculation déjà prise : 400.
 
+`car_docs` : tableau d'URL, avec la photo de la carte grise. Une annonce exige `type_engin_model_slug`, `immatriculation`,
+`date_mise_en_production`, `numero_carte_grise` **et** `car_docs` : les demander dans « Mes véhicules ».
+
 ### Annonces
 
 | Route | Rôle |
 |---|---|
 | `GET drivers/rental-listings`, `GET drivers/rental-listings/{id}` | Ses annonces |
+| `GET drivers/rental-listings/check-vehicle/{engin_id}` | Vérifier le véhicule **avant** d'ouvrir le formulaire |
 | `POST drivers/rental-listings` `{engin_id, …}` | Créer un brouillon (une annonce par véhicule) |
 | `PUT drivers/rental-listings/{id}` | Modifier : n'envoyer que les champs changés |
 | `PUT drivers/rental-listings/{id}/submit` | Envoyer à la validation |
@@ -467,11 +471,51 @@ quand le client annule tard :
 
 En changer ne renvoie pas l'annonce en validation et ne touche pas les réservations existantes.
 
-Un brouillon peut être incomplet. À la soumission, ce qui manque est listé :
+Un brouillon peut être incomplet. À la soumission, ce qui manque est listé (422) :
 
 ```json
-{ "success": false, "message": "Annonce incomplète", "data": { "missing": ["day_price", "photos.back"] } }
+{
+  "success": false,
+  "message": "Numéro de carte grise manquant : ouvrez « Mes véhicules », choisissez ce véhicule et saisissez le numéro inscrit sur la carte grise.",
+  "data": {
+    "missing": ["carte_grise"],
+    "missing_details": [{ "code": "carte_grise", "target": "vehicle", "message": "Numéro de carte grise manquant : …" }]
+  }
+}
 ```
+
+**Afficher `message` ou les `missing_details[].message` tels quels**, sans texte propre à l'app. S'il manque plusieurs
+éléments, `message` les liste, un par ligne. `target` indique où envoyer le chauffeur :
+
+| `target` | Action dans l'app |
+|---|---|
+| `vehicle` | Bouton vers la fiche du véhicule (`vehicle.id` de l'annonce) |
+| `listing` | Retour au champ du formulaire |
+| `support` | Bouton « Contacter le support » : le chauffeur ne peut rien corriger |
+
+**Ne pas attendre l'envoi.** Dès le choix du véhicule, appeler `GET drivers/rental-listings/check-vehicle/{engin_id}`.
+La réponse est 200 même si le véhicule est incomplet (404 : véhicule introuvable) :
+
+```json
+{
+  "success": true,
+  "message": "Numéro de carte grise manquant : ouvrez « Mes véhicules », …",
+  "data": {
+    "can_create": false,
+    "listing": null,
+    "missing_details": [{ "code": "carte_grise", "target": "vehicle", "message": "Numéro de carte grise manquant : …" }]
+  }
+}
+```
+
+| Réponse | Action dans l'app |
+|---|---|
+| `can_create` à `true` | Ouvrir le formulaire |
+| `missing_details` non vide | Afficher `message` et le bouton du `target` ; rappeler la route au retour de « Mes véhicules » |
+| `listing` non nul, rien ne manque | Le véhicule a déjà une annonce : ouvrir `listing.id` |
+
+`data.missing_details` figure aussi dans la réponse de création, de modification et de consultation d'une annonce (pas
+dans la liste) : il contient alors aussi les champs de l'annonce (`listing`).
 
 | Code | Élément |
 |---|---|

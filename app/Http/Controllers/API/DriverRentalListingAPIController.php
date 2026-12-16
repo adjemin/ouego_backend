@@ -9,6 +9,7 @@ use App\Http\Resources\Rentals\DriverListingResource;
 use App\Models\RentalListing;
 use App\Models\RentalUnavailability;
 use App\Rentals\Exceptions\RentalRefused;
+use App\Rentals\ListingGaps;
 use App\Rentals\ListingService;
 use Illuminate\Http\JsonResponse;
 
@@ -32,6 +33,18 @@ class DriverRentalListingAPIController extends AppBaseController
     public function show($id): JsonResponse
     {
         return $this->respond($this->own($id), 'Annonce récupérée avec succès');
+    }
+
+    /** Avant d'ouvrir le formulaire d'annonce. Un véhicule incomplet est une réponse normale (200), pas une erreur. */
+    public function checkVehicle($enginId): JsonResponse
+    {
+        $check = $this->listings->checkVehicle(auth('api-drivers')->user(), (int) $enginId);
+
+        return $this->sendResponse($check, match (true) {
+            $check['missing_details'] !== [] => ListingGaps::summary($check['missing_details']),
+            $check['listing'] !== null => 'Ce véhicule a déjà une annonce',
+            default => 'Ce véhicule est prêt : vous pouvez créer votre annonce',
+        });
     }
 
     public function store(SaveRentalListingRequest $request): JsonResponse
@@ -101,6 +114,10 @@ class DriverRentalListingAPIController extends AppBaseController
 
     private function respond(RentalListing $listing, string $message): JsonResponse
     {
-        return $this->sendResponse((new DriverListingResource($listing))->resolve(), $message);
+        // Dès le brouillon : l'app signale ce qui manque au véhicule avant que le chauffeur remplisse toute l'annonce
+        return $this->sendResponse(
+            (new DriverListingResource($listing))->resolve() + ['missing_details' => $this->listings->missingDetails($listing)],
+            $message,
+        );
     }
 }
