@@ -247,7 +247,7 @@ class RentalBooking
             'site_longitude' => $data['longitude'],
             'site_city' => $offer->siteCity,
             'conditions_snapshot' => $listing->conditions,
-            'cancellation_policy' => $listing->cancellation_policy,
+            'cancellation_policy' => CancellationPolicy::current(),
             'is_out_of_city' => $offer->isOutOfCity,
             'driver_expenses_per_day' => $offer->driverExpensesPerDay,
             'status' => Rental::PAYMENT_PENDING,

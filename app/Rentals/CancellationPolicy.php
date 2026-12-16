@@ -2,42 +2,63 @@
 
 namespace App\Rentals;
 
+use Carbon\Carbon;
+
 /**
- * Barèmes d'annulation par le client, choisis par le chauffeur sur son annonce et figés à la réservation.
- * Avant le seuil : tout est remboursé. Après : la livraison et le reste de la location sont remboursés, le
- * pourcentage gardé (sur la location de la période 1) revient au chauffeur, moins la commission.
+ * Ce que le client perd en annulant une réservation acceptée. Un seul barème, le même pour toutes les annonces : plus
+ * l'annulation est proche du début, plus la part gardée est grande. Elle porte sur la location de la période 1 et
+ * revient au chauffeur, moins la commission ; la livraison et le reste sont remboursés.
  */
 final class CancellationPolicy
 {
+    /** Barème par paliers. */
+    const TIERED = 'tiered';
+
+    /** Règles désactivées par l'admin (RENTAL_CANCELLATION_FEES_ENABLED = 0) : rien n'est retenu. */
+    const FREE = 'free';
+
+    /** Anciennes politiques choisies par le chauffeur : encore valables pour les réservations faites avec elles. */
     const FLEXIBLE = 'flexible';
     const STANDARD = 'standard';
     const STRICT = 'strict';
 
-    const ALL = [self::FLEXIBLE, self::STANDARD, self::STRICT];
-
-    private const FREE_HOURS = [self::FLEXIBLE => 24, self::STANDARD => 48, self::STRICT => 168];
-
-    private const KEPT_PERCENT = [self::FLEXIBLE => 10, self::STANDARD => 30, self::STRICT => 50];
-
-    private const TEXT = [
-        self::FLEXIBLE => 'Remboursement intégral plus de 24 h avant le début. Ensuite, la livraison et 90 % de la location sont remboursées.',
-        self::STANDARD => 'Remboursement intégral plus de 48 h avant le début. Ensuite, la livraison et 70 % de la location sont remboursées.',
-        self::STRICT => 'Remboursement intégral plus de 7 jours avant le début. Ensuite, la livraison et 50 % de la location sont remboursées.',
+    /** Heures avant le premier jour à 00:00 => pourcentage gardé à partir de là, du plus proche au plus lointain. */
+    private const TIERS = [
+        self::TIERED => [24 => 50, 48 => 30, 168 => 10],
+        self::FREE => [],
+        self::FLEXIBLE => [24 => 10],
+        self::STANDARD => [48 => 30],
+        self::STRICT => [168 => 50],
     ];
 
-    public static function freeHours(string $policy): int
+    /** Affichés tels quels au client ; au-delà de 7 jours, le pourcentage porte sur les 7 premiers jours. */
+    private const FREE_TEXT = 'Annulation gratuite avant la livraison du véhicule : vous êtes remboursé en totalité.';
+
+    private const TIERED_TEXT = 'Annulation gratuite plus de 7 jours avant le début. Ensuite, une part du prix de la location est retenue : '
+        .'10 % entre 7 jours et 48 h avant, 30 % entre 48 h et 24 h avant, 50 % à moins de 24 h. La livraison est toujours remboursée.';
+
+    /** Règle des nouvelles réservations, figée sur chacune : activer ou désactiver ne change pas les réservations déjà faites. */
+    public static function current(): string
     {
-        return self::FREE_HOURS[$policy] ?? self::FREE_HOURS[self::STANDARD];
+        return RentalMarketplace::cancellationFeesEnabled() ? self::TIERED : self::FREE;
     }
 
-    public static function keptPercent(string $policy): int
+    /** @return array{code: string, text: string} */
+    public static function describeCurrent(): array
     {
-        return self::KEPT_PERCENT[$policy] ?? self::KEPT_PERCENT[self::STANDARD];
+        $code = self::current();
+
+        return ['code' => $code, 'text' => $code === self::FREE ? self::FREE_TEXT : self::TIERED_TEXT];
     }
 
-    /** Texte affiché au client ; pour une location de plus de 7 jours, le pourcentage porte sur les 7 premiers jours. */
-    public static function describe(string $policy): string
+    public static function keptPercent(string $policy, Carbon $start, Carbon $at): int
     {
-        return self::TEXT[$policy] ?? self::TEXT[self::STANDARD];
+        foreach (self::TIERS[$policy] ?? self::TIERS[self::STANDARD] as $hours => $percent) {
+            if ($at->gte($start->copy()->subHours($hours))) {
+                return $percent;
+            }
+        }
+
+        return 0;
     }
 }

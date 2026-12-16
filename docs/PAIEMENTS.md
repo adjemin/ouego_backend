@@ -344,15 +344,17 @@ Exemple, 17 jours à 50 000 avec 24 000 de livraison et 5 000 de commission : 37
 
 ### Argent
 
-Politique d'annulation de l'annonce, figée à la réservation (`rentals.cancellation_policy`) : `flexible` 24 h / 10 %,
+Annulation par le client, règle figée à la réservation (`rentals.cancellation_policy`) : `tiered`, 0 % gardé plus de
+7 jours avant le premier jour à 00:00, 10 % jusqu'à 48 h, 30 % jusqu'à 24 h, 50 % ensuite ; `free`, rien n'est gardé
+(`RENTAL_CANCELLATION_FEES_ENABLED` à `0` lors de la réservation). Anciennes réservations : `flexible` 24 h / 10 %,
 `standard` 48 h / 30 %, `strict` 7 jours / 50 %. Le pourcentage gardé porte sur la location de la **première période**.
 
 | Cas | Remboursé au client | Portefeuille du chauffeur |
 |---|---|---|
 | Location terminée | 0 | chaque période − commission (sur la 1re), 24 h après la fin de la période |
 | Refus, 2 h sans réponse, véhicule jamais livré | 100 % des périodes payées | 0 |
-| Client, avant le délai de la politique | 100 % | 0 |
-| Client, après ce délai, avant livraison | tout sauf la part gardée de la 1re période | part gardée − commission, 24 h après |
+| Client, annulation gratuite (`free`, ou avant le premier palier) | 100 % | 0 |
+| Client, annulation tardive, avant livraison | tout sauf la part gardée de la 1re période | part gardée − commission, 24 h après |
 | Chauffeur, après avoir accepté | 100 % | − `RENTAL_DRIVER_CANCEL_PENALTY` |
 | Arrêt en cours (client, admin, demande du chauffeur validée) | jours payés après le jour de l'arrêt, jamais la livraison | jours utilisés ; pénalité si l'admin l'applique à une demande du chauffeur |
 | Période non payée | 0 | jours payés |
@@ -385,6 +387,7 @@ a lu la décision ; rien n'a changé.
 |---|---|---|
 | `RENTAL_MARKETPLACE_ENABLED` | `0` | `1` ouvre le parcours aux clients |
 | `LOCATION_COMMISSION_OUEGO` | existant | commission fixe, figée à la réservation |
+| `RENTAL_CANCELLATION_FEES_ENABLED` | `1` | `0` : le client annule gratuitement jusqu'à la livraison. Nouvelles réservations seulement ; absent ou vide : activé |
 | `RENTAL_DRIVER_CANCEL_PENALTY` | `5000` | `0` : aucune pénalité |
 | `RENTAL_SAME_CITY_RADIUS_KM` | `30` | en dessous, toujours la même ville |
 | `RENTAL_DRIVER_EXPENSES_PER_DAY` | vide | montant indicatif des frais du chauffeur dans une autre ville |
@@ -395,6 +398,7 @@ Le seeder ne couvre que les bases neuves. En production :
 INSERT INTO settings (name, value, created_at, updated_at)
 SELECT v.name, v.value, now(), now()
 FROM (VALUES ('RENTAL_MARKETPLACE_ENABLED', '0'), ('RENTAL_DRIVER_CANCEL_PENALTY', '5000'),
+             ('RENTAL_CANCELLATION_FEES_ENABLED', '1'),
              ('RENTAL_SAME_CITY_RADIUS_KM', '30'), ('RENTAL_DRIVER_EXPENSES_PER_DAY', '')) AS v(name, value)
 WHERE NOT EXISTS (SELECT 1 FROM settings s WHERE s.name = v.name);
 ```

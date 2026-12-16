@@ -3,7 +3,6 @@
 namespace App\Http\Requests\API;
 
 use App\Models\RentalListingPhoto;
-use App\Rentals\CancellationPolicy;
 use Illuminate\Validation\Rule;
 
 /**
@@ -19,7 +18,6 @@ class SaveRentalListingRequest extends RentalRequest
             'day_price' => ['sometimes', 'nullable', 'integer', 'min:1', 'max:100000000'],
             'night_price' => ['sometimes', 'nullable', 'integer', 'min:1', 'max:100000000'],
             'min_days' => ['sometimes', 'integer', 'between:1,365'],
-            'cancellation_policy' => ['sometimes', Rule::in(CancellationPolicy::ALL)],
             'max_days' => ['sometimes', 'nullable', 'integer', 'between:1,365'],
             'turnaround_days' => ['sometimes', 'integer', 'between:0,7'],
             'condition' => ['sometimes', 'nullable', 'in:new,good,used'],

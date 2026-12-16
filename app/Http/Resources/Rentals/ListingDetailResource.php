@@ -36,10 +36,7 @@ class ListingDetailResource extends ListingCardResource
             'price' => $quote ? Arr::except($quote->toArray(), ['commission_amount', 'driver_amount']) : null,
             'first_payment_amount' => $quote?->firstPaymentAmount,
             'payment_schedule' => $this->offer->paymentSchedule,
-            'cancellation_policy' => [
-                'code' => $this->cancellation_policy,
-                'text' => CancellationPolicy::describe($this->cancellation_policy),
-            ],
+            'cancellation_policy' => CancellationPolicy::describeCurrent(),
         ];
     }
 }

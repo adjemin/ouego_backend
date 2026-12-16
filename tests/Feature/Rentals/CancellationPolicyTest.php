@@ -4,13 +4,13 @@ namespace Tests\Feature\Rentals;
 
 use App\Models\Driver;
 use App\Models\RentalListing;
-use App\Rentals\CancellationPolicy;
+use App\Models\Setting;
 use Carbon\Carbon;
 use Illuminate\Testing\TestResponse;
 use Tests\Support\CreatesRentals;
 use Tests\TestCase;
 
-/** Politiques souple, standard et stricte, et locations de plus de 7 jours. */
+/** Barème d'annulation unique, et locations de plus de 7 jours. */
 class CancellationPolicyTest extends TestCase
 {
     use CreatesRentals;
@@ -31,31 +31,14 @@ class CancellationPolicyTest extends TestCase
     }
 
     /** @test */
-    public function policy_thresholds()
-    {
-        $this->assertSame(['flexible', 'standard', 'strict'], CancellationPolicy::ALL);
-        $this->assertSame([24, 48, 168], array_map([CancellationPolicy::class, 'freeHours'], CancellationPolicy::ALL));
-        $this->assertSame([10, 30, 50], array_map([CancellationPolicy::class, 'keptPercent'], CancellationPolicy::ALL));
-    }
-
-    /** @test */
-    public function driver_sets_the_cancellation_policy_without_new_review()
+    public function the_driver_no_longer_chooses_a_policy()
     {
         $listing = $this->listing(['driver_id' => $this->driver->id, 'status' => RentalListing::PUBLISHED]);
 
-        $this->update($listing, ['cancellation_policy' => 'strict'])->assertOk()
-            ->assertJsonPath('data.cancellation_policy', 'strict');
-
-        $listing->refresh();
-        $this->assertSame([RentalListing::PUBLISHED, 'strict', 2], [$listing->status, $listing->cancellation_policy, $listing->revision]);
-    }
-
-    /** @test */
-    public function unknown_policy_is_rejected()
-    {
-        $listing = $this->listing(['driver_id' => $this->driver->id]);
-
-        $this->update($listing, ['cancellation_policy' => 'moyenne'])->assertStatus(422);
+        // Une ancienne version de l'app envoie encore le champ : ignoré, sans erreur
+        $this->update($listing, ['cancellation_policy' => 'strict', 'description' => 'Révisé'])->assertOk()
+            ->assertJsonPath('data.cancellation_policy', 'tiered')
+            ->assertJsonPath('data.status', RentalListing::PUBLISHED);
     }
 
     /** @test */
@@ -67,18 +50,27 @@ class CancellationPolicyTest extends TestCase
         $this->assertSame(10, $listing->fresh()->min_days);
     }
 
-    /** @test */
-    public function the_listing_detail_describes_its_policy()
+    /**
+     * @test
+     * @testWith [null, "tiered", "50 % à moins de 24 h"]
+     *           ["", "tiered", "50 % à moins de 24 h"]
+     *           ["1", "tiered", "50 % à moins de 24 h"]
+     *           ["0", "free", "remboursé en totalité"]
+     */
+    public function the_listing_detail_describes_the_policy(?string $setting, string $code, string $text)
     {
+        if ($setting !== null) {
+            Setting::updateOrCreate(['name' => 'RENTAL_CANCELLATION_FEES_ENABLED'], ['value' => $setting]);
+        }
         $this->openMarketplace();
         $this->fakeGoogle();
-        $listing = $this->listing(['cancellation_policy' => 'flexible']);
+        $listing = $this->listing();
 
-        $this->actingAs($this->rentalCustomer(), 'api-customers')->getJson("/api/v1/rental-listings/{$listing->id}?".http_build_query([
+        $response = $this->actingAs($this->rentalCustomer(), 'api-customers')->getJson("/api/v1/rental-listings/{$listing->id}?".http_build_query([
             'start_date' => '2026-12-15', 'end_date' => '2026-12-17', 'shift' => 'day', 'latitude' => 5.36, 'longitude' => -3.98,
         ]))->assertOk()
-            ->assertJsonPath('data.cancellation_policy.code', 'flexible')
-            ->assertJsonPath('data.cancellation_policy.text', CancellationPolicy::describe('flexible'));
+            ->assertJsonPath('data.cancellation_policy.code', $code);
+        $this->assertStringContainsString($text, $response->json('data.cancellation_policy.text'));
     }
 
     /** @test */

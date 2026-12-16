@@ -45,7 +45,7 @@ Champs ajoutés aux réponses existantes :
 | Réservation, client et chauffeur | `periods`, `extensions`, `stop`, `cancellation_policy` (le code seul) |
 | Réservation, client seulement | `summary`, `stop_refund` ; `due_at` et `is_payable` dans chaque période |
 | Réservation, chauffeur seulement | `payouts`, `stop_request` |
-| Annonce du chauffeur | `cancellation_policy`, à lire et à envoyer |
+| Annonce du chauffeur | `cancellation_policy`, `tiered` ou `free`, fixé par Ouego : ne plus l'envoyer |
 
 ## Conventions
 
@@ -126,7 +126,7 @@ calendrier (par défaut, celui du début). La réponse contient les champs de la
     "distance_km": 12, "km_price": 1000, "delivery_amount": 24000, "total_amount": 174000
   },
   "payment_schedule": [{ "label": "À la réservation", "amount": 174000 }],
-  "cancellation_policy": { "code": "standard", "text": "Remboursement intégral plus de 48 h avant le début. …" }
+  "cancellation_policy": { "code": "tiered", "text": "Annulation gratuite plus de 7 jours avant le début. …" }
 }
 ```
 
@@ -149,8 +149,8 @@ livraison, `price.total_amount` vaut 874 000 et la fiche donne :
     { "label": "Au plus tard le 28/12/2026 à 18h", "amount": 150000 }
   ],
   "cancellation_policy": {
-    "code": "standard",
-    "text": "Remboursement intégral plus de 48 h avant le début. Ensuite, la livraison et 70 % de la location sont remboursées."
+    "code": "tiered",
+    "text": "Annulation gratuite plus de 7 jours avant le début. Ensuite, une part du prix de la location est retenue : 10 % entre 7 jours et 48 h avant, 30 % entre 48 h et 24 h avant, 50 % à moins de 24 h. La livraison est toujours remboursée."
   }
 }
 ```
@@ -262,7 +262,7 @@ période 1 peut aussi se payer par cette route.
   "respond_by": null, "confirmed_at": null, "delivered_at": null, "received_at": null, "returned_at": null,
   "cancelled_at": null, "cancelled_by": null, "cancel_reason": null,
   "photos": [], "created_at": "2026-12-09T10:00:00.000000Z",
-  "cancellation_policy": "standard", "stop": null, "extensions": [],
+  "cancellation_policy": "tiered", "stop": null, "extensions": [],
   "payment_expires_at": "2026-12-09T10:30:00.000000Z", "refund_amount": null, "cancellation_refund": 0,
   "stop_refund": null,
   "periods": [
@@ -287,13 +287,21 @@ Après un arrêt, `paid` peut dépasser `total` : le client a réellement payé 
 
 `driver` est rempli à partir de `CONFIRMED` : c'est le conducteur désigné, ou le propriétaire.
 
-**Remboursement avant la livraison.** Il dépend de la politique de l'annonce, figée à la réservation :
+**Remboursement avant la livraison.** Un seul barème pour toutes les annonces (`tiered`). Le délai se compte avant le
+premier jour à 00:00 :
 
-| Politique | Remboursement intégral | Ensuite, Ouego garde |
-|---|---|---|
-| `flexible` | plus de 24 h avant le premier jour à 00:00 | 10 % de la location de la première période |
-| `standard` | plus de 48 h avant | 30 % |
-| `strict` | plus de 7 jours avant | 50 % |
+| Le client annule | Part retenue sur la location de la première période |
+|---|---|
+| plus de 7 jours avant | 0 % |
+| entre 7 jours et 48 h avant | 10 % |
+| entre 48 h et 24 h avant | 30 % |
+| moins de 24 h avant | 50 % |
+
+Ouego peut désactiver ces retenues : le code est alors `free`, et l'annulation gratuite jusqu'à la livraison. La règle est
+figée à la réservation. Afficher `cancellation_policy.text` de la fiche, jamais un texte écrit dans l'app.
+
+Les réservations antérieures gardent leur code `flexible` (10 % à moins de 24 h), `standard` (30 % à moins de 48 h) ou
+`strict` (50 % à moins de 7 jours). Ne pas calculer dans l'app : `cancellation_refund` donne le montant exact.
 
 Toutes les périodes déjà payées sont remboursées, sauf la part gardée. 100 % tant que le chauffeur n'a pas accepté, et
 dès le lendemain du premier jour si le véhicule n'a pas été livré.
@@ -442,7 +450,7 @@ et `date_mise_en_production` (`2020` ou `2020-05-01`). Immatriculation déjà pr
 ```json
 {
   "engin_id": 1, "day_price": 50000, "night_price": null,
-  "min_days": 1, "max_days": null, "turnaround_days": 0, "cancellation_policy": "standard",
+  "min_days": 1, "max_days": null, "turnaround_days": 0,
   "condition": "good", "mileage_km": 120000, "payload_tonnes": 10, "bucket_volume_m3": 8,
   "refused_products": ["ciment"], "refused_products_text": null, "description": "Camion révisé en novembre",
   "departure_address": "Koumassi, Abidjan", "departure_latitude": 5.30, "departure_longitude": -4.00,
@@ -460,16 +468,9 @@ et `date_mise_en_production` (`2020` ou `2020-05-01`). Immatriculation déjà pr
 `min_days` et `max_days` : de 1 à 365 ; `max_days` à `null`, pas de limite propre à l'annonce. Elle s'applique aussi aux
 prolongations, en comptant la durée totale.
 
-`cancellation_policy` : `flexible`, `standard` (par défaut) ou `strict`. Ce que le chauffeur garde, moins la commission,
-quand le client annule tard :
-
-| Politique | Annulation gratuite | Ensuite, gardé sur la location des 7 premiers jours |
-|---|---|---|
-| `flexible` | plus de 24 h avant le premier jour | 10 % |
-| `standard` | plus de 48 h avant | 30 % |
-| `strict` | plus de 7 jours avant | 50 % |
-
-En changer ne renvoie pas l'annonce en validation et ne touche pas les réservations existantes.
+**Annulation : le chauffeur ne choisit plus de politique.** Retirer ce choix du formulaire ; `cancellation_policy` est
+ignoré s'il est envoyé. Le barème est [le même pour toutes les annonces](#suivre-annuler-confirmer). La part retenue
+revient au chauffeur, moins la commission.
 
 Un brouillon peut être incomplet. À la soumission, ce qui manque est listé (422) :
 

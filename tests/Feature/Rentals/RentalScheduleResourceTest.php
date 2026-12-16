@@ -29,7 +29,7 @@ class RentalScheduleResourceTest extends TestCase
 
         $this->actingAs($rental->customer, 'api-customers')->getJson("/api/v1/rentals/{$rental->id}")->assertOk()
             ->assertJsonPath('data.summary', ['total' => 874000, 'paid' => 374000, 'remaining' => 500000, 'refunded' => 0])
-            ->assertJsonPath('data.cancellation_policy', 'standard')
+            ->assertJsonPath('data.cancellation_policy', 'tiered')
             ->assertJsonCount(3, 'data.periods')
             ->assertJsonPath('data.periods.0.status', 'PAID')
             ->assertJsonPath('data.periods.0.is_payable', false)

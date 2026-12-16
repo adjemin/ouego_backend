@@ -49,16 +49,16 @@ class RentalCancellation
 
         $policy = $rental->cancellation_policy ?? CancellationPolicy::STANDARD;
         $start = $rental->start_date->copy()->startOfDay();
-        $early = $at->lt($start->copy()->subHours(CancellationPolicy::freeHours($policy)));
         // Le premier jour est passé sans livraison : le client n'y est pour rien
         $neverDelivered = $at->gte($start->copy()->addDay());
-        if ($actor !== 'customer' || $early || $neverDelivered) {
+        if ($actor !== 'customer' || $neverDelivered) {
             return $full;
         }
 
         // Le pourcentage gardé porte sur la location de la période 1 (les 7 premiers jours au plus)
         $first = $periods->firstWhere('sequence', 1);
-        $kept = intdiv(($first?->rental_amount ?? $rental->rental_amount) * CancellationPolicy::keptPercent($policy), 100);
+        $percent = CancellationPolicy::keptPercent($policy, $start, $at);
+        $kept = intdiv(($first?->rental_amount ?? $rental->rental_amount) * $percent, 100);
 
         return [
             'refund' => $full['refund'] - $kept,

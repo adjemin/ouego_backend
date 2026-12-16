@@ -47,7 +47,7 @@ class ListingDetailTest extends TestCase
             ->assertJsonPath('data.price.delivery_amount', 24000)
             ->assertJsonPath('data.price.total_amount', 174000)
             ->assertJsonPath('data.payment_schedule', [['label' => 'À la réservation', 'amount' => 174000]])
-            ->assertJsonPath('data.cancellation_policy.code', 'standard')
+            ->assertJsonPath('data.cancellation_policy.code', 'tiered')
             ->assertJsonPath('data.unavailable_days', ['2026-12-20', '2026-12-21']);
 
         $this->detail($listing, ['month' => '2027-01'])->assertOk()->assertJsonPath('data.unavailable_days', []);
