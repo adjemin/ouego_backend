@@ -114,9 +114,45 @@ class RentalBookingTest extends TestCase
             'conditions non acceptées' => [['accept_conditions' => false]],
             'date passée' => [['start_date' => '2026-12-08', 'end_date' => '2026-12-09']],
             'sans adresse' => [['site_address' => '']],
+            'sans heure d\'ouverture' => [['start_time' => null]],
+            'heure mal écrite' => [['start_time' => '7h']],
+            'jour, trop tôt' => [['start_time' => '04:59']],
+            'jour, trop tard' => [['start_time' => '14:01']],
+            'nuit, en journée' => [['shift' => 'night', 'start_time' => '08:00']],
+            'heure déjà passée aujourd\'hui' => [['start_date' => '2026-12-09', 'end_date' => '2026-12-11', 'start_time' => '09:00']],
             'sans total affiché' => [['expected_total' => null]],
             'sans version affichée' => [['listing_revision' => null]],
         ];
+    }
+
+    /**
+     * @test
+     * @testWith ["day", "07:30", "15:30", 8, 174000]
+     *           ["night", "20:00", "04:00", 8, 114000]
+     *           ["double", "06:00", "22:00", 16, 264000]
+     */
+    public function the_customer_chooses_when_the_day_starts(string $shift, string $start, string $end, int $hours, int $total)
+    {
+        $this->fakeGoogle(12);
+        $listing = $this->listing(['night_price' => 30000]);
+
+        $id = $this->book($listing, $this->customer, ['shift' => $shift, 'start_time' => $start, 'expected_total' => $total])->assertOk()
+            ->assertJsonPath('data.start_time', $start)
+            ->assertJsonPath('data.end_time', $end)
+            ->assertJsonPath('data.hours_per_day', $hours)->json('data.id');
+        $this->assertSame($start, Rental::find($id)->start_time);
+    }
+
+    /** @test */
+    public function the_contract_pdf_is_frozen_with_the_accepted_conditions()
+    {
+        $this->fakeGoogle(12);
+        $url = 'https://files.ouego.test/contrat.pdf';
+        $listing = $this->listing(['conditions' => ['fuel' => 'customer', 'usage_zone' => 'city', 'document_url' => $url, 'late_fee_per_day' => 10000]]);
+
+        $conditions = $this->book($listing, $this->customer)->assertOk()->json('data.conditions');
+
+        $this->assertEquals(['fuel' => 'customer', 'usage_zone' => 'city', 'document_url' => $url], $conditions);
     }
 
     /** @test */

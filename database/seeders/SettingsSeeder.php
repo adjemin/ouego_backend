@@ -55,6 +55,8 @@ class SettingsSeeder extends Seeder
 
             // Location avec chauffeur (annonces) : 0 = parcours fermé aux clients
             ['name' => 'RENTAL_MARKETPLACE_ENABLED', 'value' => '0'],
+            // Retenue quand le client annule tard : 1 = active, 0 = annulation toujours gratuite avant la livraison
+            ['name' => 'RENTAL_CANCELLATION_FEES_ENABLED', 'value' => '1'],
             // Pénalité (XOF) d'un chauffeur qui annule une réservation confirmée
             ['name' => 'RENTAL_DRIVER_CANCEL_PENALTY', 'value' => '5000'],
             // En dessous de cette distance (km, à vol d'oiseau), le chantier est dans la ville du chauffeur

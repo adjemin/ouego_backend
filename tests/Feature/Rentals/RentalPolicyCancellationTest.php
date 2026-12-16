@@ -10,6 +10,7 @@ use App\Models\PaymentRefund;
 use App\Models\Rental;
 use App\Models\RentalPayout;
 use App\Models\RentalPeriod;
+use App\Models\Setting;
 use App\Payments\Data\GatewayPaymentStatus;
 use App\Payments\PaymentService;
 use Carbon\Carbon;
@@ -18,7 +19,7 @@ use Illuminate\Testing\TestResponse;
 use Tests\Support\CreatesRentals;
 use Tests\TestCase;
 
-/** Barèmes souple, standard et stricte ; pour une longue location, le pourcentage porte sur la période 1. */
+/** Barème par paliers, et anciennes politiques des réservations existantes ; pour une longue location, le pourcentage porte sur la période 1. */
 class RentalPolicyCancellationTest extends TestCase
 {
     use CreatesRentals;
@@ -63,6 +64,14 @@ class RentalPolicyCancellationTest extends TestCase
     public static function thresholds(): array
     {
         return [
+            'paliers, juste avant 7 jours' => ['tiered', '2027-01-02 23:59:00', 174000, 0],
+            'paliers, 7 jours' => ['tiered', '2027-01-03 00:00:00', 159000, 10000],
+            'paliers, juste avant 48 h' => ['tiered', '2027-01-07 23:59:00', 159000, 10000],
+            'paliers, 48 h' => ['tiered', '2027-01-08 00:00:00', 129000, 40000],
+            'paliers, juste avant 24 h' => ['tiered', '2027-01-08 23:59:00', 129000, 40000],
+            'paliers, 24 h' => ['tiered', '2027-01-09 00:00:00', 99000, 70000],
+            'paliers, premier jour sans livraison' => ['tiered', '2027-01-10 12:00:00', 99000, 70000],
+            'paliers, jamais livré' => ['tiered', '2027-01-11 00:00:00', 174000, 0],
             'souple, juste avant 24 h' => ['flexible', '2027-01-08 23:59:00', 174000, 0],
             'souple, moins de 24 h' => ['flexible', '2027-01-09 00:01:00', 159000, 10000],
             'standard, juste avant 48 h' => ['standard', '2027-01-07 23:59:00', 174000, 0],
@@ -110,20 +119,47 @@ class RentalPolicyCancellationTest extends TestCase
         $this->cancel($rental)->assertOk();
 
         $periods = $rental->periods()->get();
-        // 30 % des 350 000 de la période 1 sont gardés ; la période 2, payée d'avance, est rendue en entier
-        $this->assertSame([269000, 350000, 0], $periods->pluck('refund_amount')->all());
+        // 50 % des 350 000 de la période 1 sont gardés ; la période 2, payée d'avance, est rendue en entier
+        $this->assertSame([199000, 350000, 0], $periods->pluck('refund_amount')->all());
         $this->assertSame([RentalPeriod::PAID, RentalPeriod::PAID, RentalPeriod::CANCELLED], $periods->pluck('status')->all());
-        $this->assertSame(619000, $rental->fresh()->refund_amount);
-        $this->assertSame([269000, 350000], PaymentRefund::orderBy('id')->pluck('amount')->map(fn ($a) => (int) $a)->all());
-        $this->assertSame(100000, (int) RentalPayout::sole()->amount);
+        $this->assertSame(549000, $rental->fresh()->refund_amount);
+        $this->assertSame([199000, 350000], PaymentRefund::orderBy('id')->pluck('amount')->map(fn ($a) => (int) $a)->all());
+        $this->assertSame(170000, (int) RentalPayout::sole()->amount);
     }
 
     /** @test */
-    public function policy_is_frozen_at_booking()
+    public function disabled_fees_refund_new_bookings_in_full()
+    {
+        Setting::updateOrCreate(['name' => 'RENTAL_CANCELLATION_FEES_ENABLED'], ['value' => '0']);
+        $rental = $this->longRental($this->rentalCustomer());
+        $this->assertSame('free', $rental->cancellation_policy);
+
+        // Réactivées ensuite : la réservation garde l'annulation gratuite promise au client
+        Setting::updateOrCreate(['name' => 'RENTAL_CANCELLATION_FEES_ENABLED'], ['value' => '1']);
+        Carbon::setTestNow('2026-12-14 10:00:00');
+        $this->cancel($rental)->assertOk();
+
+        $this->assertSame(374000, $rental->fresh()->refund_amount);
+        $this->assertSame(0, (int) RentalPayout::sum('amount'));
+    }
+
+    /** @test */
+    public function disabling_fees_does_not_change_existing_bookings()
     {
         $rental = $this->longRental($this->rentalCustomer());
-        $this->assertSame('standard', $rental->cancellation_policy);
-        $rental->listing->update(['cancellation_policy' => 'strict']);
+        Setting::updateOrCreate(['name' => 'RENTAL_CANCELLATION_FEES_ENABLED'], ['value' => '0']);
+        Carbon::setTestNow('2026-12-14 10:00:00');
+
+        $this->cancel($rental)->assertOk();
+
+        $this->assertSame(374000 - 175000, $rental->fresh()->refund_amount);
+    }
+
+    /** @test */
+    public function new_bookings_use_the_single_scale()
+    {
+        $rental = $this->longRental($this->rentalCustomer());
+        $this->assertSame('tiered', $rental->cancellation_policy);
         Carbon::setTestNow('2026-12-13 10:00:00');
 
         $this->cancel($rental)->assertOk();

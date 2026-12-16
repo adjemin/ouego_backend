@@ -103,13 +103,12 @@ class DriverListingTest extends TestCase
 
     public static function invalidFields(): array
     {
-        $conditions = ['fuel' => 'customer', 'usage_zone' => 'city', 'day_start' => '07:00', 'day_end' => '18:00'];
+        $conditions = ['fuel' => 'customer', 'usage_zone' => 'city'];
 
         return [
             'prix nul' => [['day_price' => 0]],
             'prix de nuit nul' => [['night_price' => 0]],
             'durée minimale de 366 jours' => [['min_days' => 366]],
-            'politique inconnue' => [['cancellation_policy' => 'moyenne']],
             'maximum sous le minimum' => [['min_days' => 5, 'max_days' => 4]],
             'maximum sous le minimum enregistré' => [['max_days' => 0]],
             '8 jours de remise en état' => [['turnaround_days' => 8]],
@@ -121,7 +120,10 @@ class DriverListingTest extends TestCase
             'latitude impossible' => [['departure_latitude' => 95, 'departure_longitude' => -4]],
             'latitude sans longitude' => [['departure_latitude' => 5.3]],
             'carburant inconnu' => [['conditions' => ['fuel' => 'moitié'] + $conditions]],
-            'heure invalide' => [['conditions' => ['day_start' => '7h'] + $conditions]],
+            'document qui n\'est pas un PDF' => [['conditions' => ['document_url' => 'https://a.test/contrat.docx'] + $conditions]],
+            'vidéo de 31 secondes' => [['video_url' => 'https://a.test/v.mp4', 'video_duration_seconds' => 31]],
+            'vidéo sans durée' => [['video_url' => 'https://a.test/v.mp4']],
+            'vidéo non http' => [['video_url' => 'javascript://a.test/v.mp4', 'video_duration_seconds' => 10]],
             'texte trop long' => [['conditions' => ['text' => str_repeat('a', 1001)] + $conditions]],
         ];
     }
@@ -145,6 +147,10 @@ class DriverListingTest extends TestCase
         $response = $this->api('PUT', "/{$listing->id}/submit")->assertStatus(422);
 
         $this->assertContains($missing, $response->json('data.missing'));
+        // Chaque élément manquant est expliqué, et le message affiché le reprend
+        $detail = collect($response->json('data.missing_details'))->firstWhere('code', $missing);
+        $this->assertNotEmpty($detail['message']);
+        $this->assertStringContainsString($detail['message'], $response->json('message'));
         $this->assertSame(RentalListing::DRAFT, $listing->fresh()->status);
     }
 
@@ -156,11 +162,12 @@ class DriverListingTest extends TestCase
             'état' => ['condition', ['condition' => null]],
             'charge utile' => ['payload_tonnes', ['payload_tonnes' => null]],
             'volume de benne' => ['bucket_volume_m3', ['bucket_volume_m3' => null]],
-            'conditions' => ['conditions.fuel', ['conditions' => ['usage_zone' => 'city', 'day_start' => '07:00', 'day_end' => '18:00']]],
+            'conditions' => ['conditions.fuel', ['conditions' => ['usage_zone' => 'city']]],
             'photo arrière' => ['photos.back', [], [], ['back']],
             'intérieur ou benne' => ['photos.interior', [], [], ['bucket']],
             'moins de 4 photos' => ['photos', [], [], ['back']],
             'point de départ' => ['departure', ['departure_latitude' => null, 'departure_longitude' => null]],
+            'adresse du point de départ' => ['departure', ['departure_address' => null]],
             'distance maximale' => ['max_distance_km', ['max_distance_km' => null]],
             'immatriculation' => ['immatriculation', [], ['immatriculation' => null]],
             'numéro de carte grise' => ['carte_grise', [], ['numero_carte_grise' => null]],
@@ -168,6 +175,83 @@ class DriverListingTest extends TestCase
             'prix au km du modèle' => ['model_km_price', [], [], null, ['transport_km_price' => null]],
             'modèle' => ['model', [], ['type_engin_model_slug' => null]],
         ];
+    }
+
+    /**
+     * @test
+     * @dataProvider explainedGaps
+     */
+    public function the_driver_is_told_what_to_fix_and_where(array $carAttrs, array $modelAttrs, string $target, string $expected)
+    {
+        $listing = $this->own(['status' => RentalListing::DRAFT, 'city' => 'Abidjan']);
+        Engin::whereKey($listing->engin_id)->update($carAttrs + ['updated_at' => now()]);
+        TypeEnginModel::where('slug', '6-roues-8m3')->update($modelAttrs + ['updated_at' => now()]);
+
+        $response = $this->api('PUT', "/{$listing->id}/submit")->assertStatus(422)
+            ->assertJsonPath('data.missing_details.0.target', $target);
+
+        $this->assertStringStartsWith($expected, $response->json('message'));
+        $this->assertStringContainsString($target === 'support' ? 'contacter le support' : '« Mes véhicules »', $response->json('message'));
+    }
+
+    public static function explainedGaps(): array
+    {
+        return [
+            'année' => [['date_mise_en_production' => null], [], 'vehicle', 'Année de mise en circulation manquante'],
+            'numéro seul' => [['numero_carte_grise' => null], [], 'vehicle', 'Numéro de carte grise manquant'],
+            'photo seule' => [['car_docs' => '[]'], [], 'vehicle', 'Photo de la carte grise manquante'],
+            'numéro et photo' => [['numero_carte_grise' => null, 'car_docs' => null], [], 'vehicle', 'Carte grise manquante'],
+            'prix au km' => [[], ['transport_km_price' => null], 'support', 'Le prix au kilomètre'],
+        ];
+    }
+
+    /** @test */
+    public function a_vehicle_is_checked_before_creating_its_listing()
+    {
+        $listing = $this->own(['status' => RentalListing::DRAFT]);
+        $car = $listing->engin;
+        $path = "/check-vehicle/{$car->id}";
+
+        // Une annonce existe déjà : l'app la rouvre
+        $this->api('GET', $path)->assertOk()->assertJsonPath('message', 'Ce véhicule a déjà une annonce')
+            ->assertJsonPath('data', ['can_create' => false, 'listing' => ['id' => $listing->id, 'status' => 'DRAFT'], 'missing_details' => []]);
+
+        $listing->photos()->delete();
+        RentalListing::whereKey($listing->id)->delete();
+        $this->api('GET', $path)->assertOk()
+            ->assertJsonPath('data', ['can_create' => true, 'listing' => null, 'missing_details' => []]);
+
+        TypeEnginModel::where('slug', '6-roues-8m3')->update(['transport_km_price' => null]);
+        $this->api('GET', $path)->assertOk()->assertJsonPath('data.can_create', false)
+            ->assertJsonPath('data.missing_details.0.target', 'support');
+
+        $bare = Engin::create(['driver_id' => $this->driver->id]);
+        $response = $this->api('GET', "/check-vehicle/{$bare->id}")->assertOk()->assertJsonPath('data.can_create', false);
+        $this->assertSame(['year', 'immatriculation', 'carte_grise', 'model'], array_column($response->json('data.missing_details'), 'code'));
+        $this->assertStringContainsString('Carte grise manquante', $response->json('message'));
+        // La vérification n'écrit rien
+        $this->assertFalse(RentalListing::where('engin_id', $bare->id)->exists());
+    }
+
+    /** @test */
+    public function only_the_owner_checks_a_vehicle()
+    {
+        $this->api('GET', "/check-vehicle/{$this->listing()->engin_id}")->assertNotFound()
+            ->assertJsonPath('message', 'Véhicule introuvable');
+        $this->app['auth']->forgetGuards();
+        $this->getJson(self::URL.'/check-vehicle/1')->assertUnauthorized();
+    }
+
+    /** @test */
+    public function vehicle_gaps_are_known_as_soon_as_the_draft_is_created()
+    {
+        $car = Engin::create(['driver_id' => $this->driver->id]);
+
+        $response = $this->api('POST', '', ['engin_id' => $car->id])->assertOk();
+        $vehicle = collect($response->json('data.missing_details'))->where('target', 'vehicle')->pluck('code')->all();
+        $this->assertEqualsCanonicalizing(['year', 'immatriculation', 'carte_grise', 'model'], $vehicle);
+
+        $this->api('GET', "/{$this->own()->id}")->assertOk()->assertJsonPath('data.missing_details', []);
     }
 
     /** @test */
@@ -243,6 +327,8 @@ class DriverListingTest extends TestCase
             'état' => [['condition' => 'new']],
             'charge utile' => [['payload_tonnes' => 12]],
             'volume' => [['bucket_volume_m3' => 9]],
+            'vidéo' => [['video_url' => 'https://files.ouego.test/tour.mp4', 'video_duration_seconds' => 30]],
+            'PDF des conditions' => [['conditions' => ['fuel' => 'customer', 'usage_zone' => 'city', 'document_url' => 'https://files.ouego.test/o/docs%2FContrat.PDF?alt=media']]],
             'photos' => [['photos' => array_map(
                 fn ($p) => ['url' => "https://files.ouego.test/new-{$p}.jpg", 'position' => $p],
                 ['front', 'back', 'side', 'bucket'],
@@ -258,6 +344,30 @@ class DriverListingTest extends TestCase
         $this->api('PUT', "/{$listing->id}", ['condition' => 'good'])->assertOk();
 
         $this->assertFalse($listing->fresh()->is_new_verified);
+    }
+
+    /** @test */
+    public function the_video_is_shown_then_removed()
+    {
+        $listing = $this->own(['status' => RentalListing::DRAFT]);
+
+        $this->api('PUT', "/{$listing->id}", ['video_url' => 'https://files.ouego.test/tour.mp4', 'video_duration_seconds' => 28])
+            ->assertOk()->assertJsonPath('data.video', ['url' => 'https://files.ouego.test/tour.mp4', 'duration_seconds' => 28]);
+        $this->api('PUT', "/{$listing->id}", ['video_url' => null])->assertOk()->assertJsonPath('data.video', null);
+        $this->assertNull($listing->fresh()->video_duration_seconds);
+    }
+
+    /** @test */
+    public function driver_hours_and_late_fees_are_ignored()
+    {
+        $old = ['fuel' => 'customer', 'usage_zone' => 'city', 'day_start' => '07:00', 'day_end' => '18:00', 'late_fee_per_day' => 10000];
+        $listing = $this->own(['conditions' => $old]);
+        $expected = ['fuel' => 'customer', 'usage_zone' => 'city'];
+
+        // Annonce enregistrée avant leur retrait, puis ancienne version de l'app qui les envoie encore
+        $this->assertEquals($expected, $this->api('GET', "/{$listing->id}")->assertOk()->json('data.conditions'));
+        $this->api('PUT', "/{$listing->id}", ['conditions' => $old])->assertOk();
+        $this->assertEquals($expected, $listing->fresh()->conditions);
     }
 
     /** @test */

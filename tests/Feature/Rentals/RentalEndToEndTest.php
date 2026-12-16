@@ -49,7 +49,7 @@ class RentalEndToEndTest extends TestCase
         $listingId = $asDriver()->postJson('/api/v1/drivers/rental-listings', [
             'engin_id' => $car->id, 'day_price' => 50000, 'condition' => 'good', 'payload_tonnes' => 10, 'bucket_volume_m3' => 8,
             'departure_address' => 'Koumassi', 'departure_latitude' => 5.30, 'departure_longitude' => -4.00, 'max_distance_km' => 50,
-            'conditions' => ['fuel' => 'customer', 'usage_zone' => 'city', 'day_start' => '07:00', 'day_end' => '18:00'],
+            'conditions' => ['fuel' => 'customer', 'usage_zone' => 'city'],
             'photos' => array_map(fn ($p) => ['url' => "https://files.ouego.test/{$p}.jpg", 'position' => $p], ['front', 'back', 'side', 'bucket']),
         ])->assertOk()->json('data.id');
         $asDriver()->putJson("/api/v1/drivers/rental-listings/{$listingId}/submit")->assertOk();

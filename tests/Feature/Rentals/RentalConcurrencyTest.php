@@ -30,7 +30,7 @@ class RentalConcurrencyTest extends TestCase
         $listing = $this->listing();
 
         $book = fn (Customer $customer) => fn () => app(RentalBooking::class)->create($customer, $listing, [
-            'start_date' => '2026-12-15', 'end_date' => '2026-12-17', 'shift' => 'day', 'site_address' => 'Cocody',
+            'start_date' => '2026-12-15', 'end_date' => '2026-12-17', 'shift' => 'day', 'start_time' => '14:00', 'site_address' => 'Cocody',
             'latitude' => 5.36, 'longitude' => -3.98, 'accept_driver_expenses' => false, 'expected_total' => 174000,
             'listing_revision' => $listing->revision,
         ])->status;
@@ -60,7 +60,7 @@ class RentalConcurrencyTest extends TestCase
         $results = $this->race(
             fn () => app(RentalExtensions::class)->request($rental, Carbon::parse('2026-12-12'), 100000)->status,
             fn () => app(RentalBooking::class)->create($customer, $listing, [
-                'start_date' => '2026-12-11', 'end_date' => '2026-12-13', 'shift' => 'day', 'site_address' => 'Cocody',
+                'start_date' => '2026-12-11', 'end_date' => '2026-12-13', 'shift' => 'day', 'start_time' => '14:00', 'site_address' => 'Cocody',
                 'latitude' => 5.36, 'longitude' => -3.98, 'accept_driver_expenses' => false, 'expected_total' => 174000,
                 'listing_revision' => $listing->revision,
             ])->status,

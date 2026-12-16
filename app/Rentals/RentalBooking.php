@@ -44,8 +44,8 @@ class RentalBooking
     }
 
     /**
-     * @param  array{start_date: string, end_date: string, shift: string, site_address: string, latitude: float,
-     *     longitude: float, accept_driver_expenses?: bool, expected_total: int, listing_revision: int}  $data
+     * @param  array{start_date: string, end_date: string, shift: string, start_time: string, site_address: string,
+     *     latitude: float, longitude: float, accept_driver_expenses?: bool, expected_total: int, listing_revision: int}  $data
      *
      * @throws RentalRefused
      * @throws \App\Payments\Exceptions\PaymentProviderUnavailable
@@ -58,6 +58,9 @@ class RentalBooking
 
         if ((int) $data['listing_revision'] !== $listing->revision) {
             throw $this->listingChanged();
+        }
+        if ($start->copy()->setTimeFromTimeString($data['start_time'])->isPast()) {
+            throw new RentalRefused("Cette heure d'ouverture est déjà passée : choisissez une heure plus tard ou un autre jour", 422);
         }
         $this->assertBookable($customer, $listing, RentalPricing::days($start, $end), $latitude, $longitude);
 
@@ -242,12 +245,13 @@ class RentalBooking
             'end_date' => $end->toDateString(),
             'blocked_until' => $end->copy()->addDays($listing->turnaround_days)->toDateString(),
             'shift' => $data['shift'],
+            'start_time' => $data['start_time'],
             'site_address' => $data['site_address'],
             'site_latitude' => $data['latitude'],
             'site_longitude' => $data['longitude'],
             'site_city' => $offer->siteCity,
-            'conditions_snapshot' => $listing->conditions,
-            'cancellation_policy' => $listing->cancellation_policy,
+            'conditions_snapshot' => $listing->currentConditions(),
+            'cancellation_policy' => CancellationPolicy::current(),
             'is_out_of_city' => $offer->isOutOfCity,
             'driver_expenses_per_day' => $offer->driverExpensesPerDay,
             'status' => Rental::PAYMENT_PENDING,

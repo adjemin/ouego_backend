@@ -151,6 +151,7 @@ trait CreatesRentals
             'start_date' => '2026-12-15',
             'end_date' => '2026-12-17',
             'shift' => 'day',
+            'start_time' => ($data['shift'] ?? 'day') === 'night' ? '20:00' : '07:00',
             'site_address' => 'Cocody, Abidjan',
             'latitude' => 5.36,
             'longitude' => -3.98,

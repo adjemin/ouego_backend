@@ -5,6 +5,7 @@ namespace App\Http\Resources\Rentals;
 use App\Models\RentalListing;
 use App\Rentals\CancellationPolicy;
 use App\Rentals\RentalOffer;
+use App\Rentals\WorkDay;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
 
@@ -23,11 +24,13 @@ class ListingDetailResource extends ListingCardResource
         return parent::toArray($request) + [
             'revision' => $this->revision,
             'photos' => $this->photos->map->only(['url', 'position'])->values()->all(),
+            'video' => $this->video_url ? ['url' => $this->video_url, 'duration_seconds' => $this->video_duration_seconds] : null,
             'description' => $this->description,
             'mileage_km' => $this->mileage_km,
             'min_days' => $this->min_days,
             'max_days' => $this->max_days,
-            'conditions' => $this->conditions,
+            'conditions' => $this->currentConditions(),
+            'work_day' => WorkDay::options(),
             'refused_products' => $this->refused_products ?? [],
             'refused_products_text' => $this->refused_products_text,
             'is_available' => $this->isAvailable,
@@ -36,10 +39,7 @@ class ListingDetailResource extends ListingCardResource
             'price' => $quote ? Arr::except($quote->toArray(), ['commission_amount', 'driver_amount']) : null,
             'first_payment_amount' => $quote?->firstPaymentAmount,
             'payment_schedule' => $this->offer->paymentSchedule,
-            'cancellation_policy' => [
-                'code' => $this->cancellation_policy,
-                'text' => CancellationPolicy::describe($this->cancellation_policy),
-            ],
+            'cancellation_policy' => CancellationPolicy::describeCurrent(),
         ];
     }
 }

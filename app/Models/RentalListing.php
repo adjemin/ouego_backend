@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Arr;
 
 /**
  * Annonce de location d'un véhicule. Visible des clients seulement après validation dans le dashboard.
@@ -31,7 +32,6 @@ class RentalListing extends Model
         'min_days' => 1,
         'turnaround_days' => 0,
         'is_new_verified' => false,
-        'cancellation_policy' => 'standard',
     ];
 
     protected $fillable = [
@@ -39,7 +39,8 @@ class RentalListing extends Model
         'is_new_verified', 'mileage_km', 'payload_tonnes', 'bucket_volume_m3', 'refused_products',
         'refused_products_text', 'conditions', 'description', 'departure_address', 'departure_latitude',
         'departure_longitude', 'city', 'max_distance_km', 'status', 'revision', 'submitted_at', 'reviewed_by',
-        'reviewed_at', 'rejection_reason', 'decision_notified_at', 'demoted_until', 'cancellation_policy',
+        'reviewed_at', 'rejection_reason', 'decision_notified_at', 'demoted_until', 'video_url',
+        'video_duration_seconds',
     ];
 
     protected $hidden = ['departure_point'];
@@ -58,6 +59,7 @@ class RentalListing extends Model
         'bucket_volume_m3' => 'float',
         'refused_products' => 'array',
         'conditions' => 'array',
+        'video_duration_seconds' => 'integer',
         'departure_latitude' => 'float',
         'departure_longitude' => 'float',
         'max_distance_km' => 'integer',
@@ -85,6 +87,15 @@ class RentalListing extends Model
             'ST_DWithin(departure_point, ST_SetSRID(ST_MakePoint(?, ?), 4326)::geography, max_distance_km * 1000)',
             [$longitude, $latitude],
         );
+    }
+
+    /**
+     * Conditions en vigueur. Les horaires (choisis par le client) et les frais de retard (le client prolonge) n'en font
+     * plus partie : ignorés sur les annonces enregistrées avant leur retrait.
+     */
+    public function currentConditions(): ?array
+    {
+        return $this->conditions === null ? null : Arr::except($this->conditions, ['day_start', 'day_end', 'late_fee_per_day']);
     }
 
     public function acceptsDuration(int $days): bool

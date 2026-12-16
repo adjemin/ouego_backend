@@ -31,6 +31,12 @@ class RentalMarketplace
         return self::integer('LOCATION_COMMISSION_OUEGO') ?? 5000;
     }
 
+    /** Retenue sur les annulations tardives du client : active, sauf si l'admin met le paramètre à 0. */
+    public static function cancellationFeesEnabled(): bool
+    {
+        return trim((string) Setting::get('RENTAL_CANCELLATION_FEES_ENABLED')) !== '0';
+    }
+
     public static function cancelPenalty(): int
     {
         return self::integer('RENTAL_DRIVER_CANCEL_PENALTY') ?? 5000;

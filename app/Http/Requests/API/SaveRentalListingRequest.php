@@ -3,7 +3,6 @@
 namespace App\Http\Requests\API;
 
 use App\Models\RentalListingPhoto;
-use App\Rentals\CancellationPolicy;
 use Illuminate\Validation\Rule;
 
 /**
@@ -19,7 +18,6 @@ class SaveRentalListingRequest extends RentalRequest
             'day_price' => ['sometimes', 'nullable', 'integer', 'min:1', 'max:100000000'],
             'night_price' => ['sometimes', 'nullable', 'integer', 'min:1', 'max:100000000'],
             'min_days' => ['sometimes', 'integer', 'between:1,365'],
-            'cancellation_policy' => ['sometimes', Rule::in(CancellationPolicy::ALL)],
             'max_days' => ['sometimes', 'nullable', 'integer', 'between:1,365'],
             'turnaround_days' => ['sometimes', 'integer', 'between:0,7'],
             'condition' => ['sometimes', 'nullable', 'in:new,good,used'],
@@ -37,15 +35,26 @@ class SaveRentalListingRequest extends RentalRequest
             'conditions' => ['sometimes', 'array'],
             'conditions.fuel' => ['required_with:conditions', 'in:customer,included'],
             'conditions.usage_zone' => ['required_with:conditions', 'in:city,intercity,no_abroad'],
-            'conditions.day_start' => ['required_with:conditions', 'date_format:H:i'],
-            'conditions.day_end' => ['required_with:conditions', 'date_format:H:i'],
             'conditions.deposit_amount' => ['nullable', 'integer', 'between:0,100000000'],
             'conditions.overtime_hour_price' => ['nullable', 'integer', 'between:0,100000000'],
-            'conditions.late_fee_per_day' => ['nullable', 'integer', 'between:0,100000000'],
             'conditions.text' => ['nullable', 'string', 'max:1000'],
+            // Contrat ou conditions de l'entreprise : le client le télécharge avant d'accepter
+            'conditions.document_url' => ['bail', 'nullable', 'string', 'url:http,https', 'max:2048', function ($attribute, $value, $fail) {
+                if (! str_ends_with(strtolower(rawurldecode((string) parse_url($value, PHP_URL_PATH))), '.pdf')) {
+                    $fail('Le document des conditions doit être un fichier PDF');
+                }
+            }],
+            'video_url' => ['sometimes', 'nullable', 'string', 'url:http,https', 'max:2048'],
+            // Mesurée par l'app ; Ouego regarde la vidéo avant de publier
+            'video_duration_seconds' => ['exclude_without:video_url', 'required', 'integer', 'between:1,30'],
             'photos' => ['sometimes', 'array', 'max:10'],
             'photos.*.url' => ['required', 'url', 'max:2048'],
             'photos.*.position' => ['required', Rule::in(RentalListingPhoto::POSITIONS)],
         ];
+    }
+
+    public function messages(): array
+    {
+        return parent::messages() + ['video_duration_seconds.between' => 'La vidéo doit durer 30 secondes au plus'];
     }
 }

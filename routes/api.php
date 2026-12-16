@@ -187,6 +187,7 @@ Route::prefix('v1/')->group(function () {
     Route::prefix('drivers/rental-listings')->middleware("auth.driver:api-drivers")
         ->controller(App\Http\Controllers\API\DriverRentalListingAPIController::class)->group(function () {
             Route::get('/', 'index');
+            Route::get('check-vehicle/{enginId}', 'checkVehicle');
             Route::post('/', 'store');
             Route::get('{id}', 'show');
             Route::put('{id}', 'update');

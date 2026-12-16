@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources\Rentals;
 
+use App\Rentals\CancellationPolicy;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -25,7 +26,7 @@ class DriverListingResource extends JsonResource
             'day_price' => $this->day_price,
             'night_price' => $this->night_price,
             'min_days' => $this->min_days,
-            'cancellation_policy' => $this->cancellation_policy,
+            'cancellation_policy' => CancellationPolicy::current(),
             'max_days' => $this->max_days,
             'turnaround_days' => $this->turnaround_days,
             'condition' => $this->condition,
@@ -34,7 +35,7 @@ class DriverListingResource extends JsonResource
             'bucket_volume_m3' => $this->bucket_volume_m3,
             'refused_products' => $this->refused_products ?? [],
             'refused_products_text' => $this->refused_products_text,
-            'conditions' => $this->conditions,
+            'conditions' => $this->currentConditions(),
             'description' => $this->description,
             'departure_address' => $this->departure_address,
             'departure_latitude' => $this->departure_latitude,
@@ -42,6 +43,7 @@ class DriverListingResource extends JsonResource
             'city' => $this->city,
             'max_distance_km' => $this->max_distance_km,
             'photos' => $this->photos->map->only(['url', 'position'])->values()->all(),
+            'video' => $this->video_url ? ['url' => $this->video_url, 'duration_seconds' => $this->video_duration_seconds] : null,
             'submitted_at' => $this->submitted_at,
             'updated_at' => $this->updated_at,
         ];
