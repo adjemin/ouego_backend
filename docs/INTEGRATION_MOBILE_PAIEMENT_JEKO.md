@@ -1,5 +1,16 @@
 # Paiement en ligne (Jèko) — intégration dans les apps mobiles
 
+> **Version 1.2 — 30 novembre 2026**
+
+| Version | Date | Ce qui change pour les apps |
+|---|---|---|
+| **1.2** | 30/11/2026 | [Mode test](#9-tester) : montant fixe encaissé sur l'environnement de test ; afficher le total depuis la facture |
+| 1.1 | 30/11/2026 | [Formulaire de retrait](#formulaire-de-retrait) ; erreurs du retrait corrigées (plus de 502) ; écran à ouvrir selon le `type` de notification |
+| 1.0 | 30/11/2026 | Première version : paiement d'une commande, recharge et retrait |
+
+**Votre copie n'a pas de numéro de version ?** Cherchez dans le fichier, dans cet ordre : `PAYMENT_TEST_AMOUNT` → 1.2 ;
+« Formulaire de retrait » → 1.1 ; sinon 1.0. Le PDF sans numéro de version correspond à la 1.1.
+
 Ce guide s'adresse aux développeurs des apps **client** et **chauffeur**. Il décrit les appels à faire, l'ouverture
 de la page de paiement, le retour dans l'app et la façon de connaître le résultat.
 
