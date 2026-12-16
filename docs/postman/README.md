@@ -1,8 +1,22 @@
 # Collection Postman de l'API OUEGO
 
+> **Version 2.0 — 16 décembre 2026**
+
+| Version | Date | Ce qui change dans la collection |
+|---|---|---|
+| **2.0** | 16/12/2026 | Location : `start_time` dans la réservation ; vidéo, PDF et zone de mise à disposition dans l'annonce |
+| 1.3 | 16/12/2026 | Location : `cancellation_policy` retiré de l'annonce du chauffeur |
+| 1.2 | 16/12/2026 | Nouvelle route `GET drivers/rental-listings/check-vehicle/{engin_id}` |
+| 1.1 | 10/12/2026 | 8 nouvelles routes pour les locations longues |
+| 1.0 | 09/12/2026 | Première version |
+
+La version figure dans le nom de la collection importée dans Postman (« OUEGO API — v2.0 (16/12/2026) »). Une collection
+nommée seulement « OUEGO API » est plus ancienne ou n'a pas de numéro : la remplacer. `OUEGO.postman_environment.json`
+n'a pas changé depuis la 1.0 : inutile de le réimporter.
+
 | Fichier | Contenu |
 |---|---|
-| `OUEGO_API.postman_collection.json` | Les 146 routes de l'API, en 10 dossiers, avec leur description et 271 exemples de réponse |
+| `OUEGO_API.postman_collection.json` | Les 147 routes de l'API, en 10 dossiers, avec leur description et 272 exemples de réponse |
 | `OUEGO.postman_environment.json` | Variables : adresse de l'API, numéros de test et jetons |
 
 ## Importer

@@ -1,5 +1,20 @@
 # Location de véhicules avec chauffeur — intégration dans les apps mobiles
 
+> **Version 3.0 — 16 décembre 2026**
+
+| Version | Date | Ce qui change pour les apps |
+|---|---|---|
+| **3.0** | 16/12/2026 | **Client** : `start_time` [obligatoire pour réserver](#réserver), choisi parmi les heures de `work_day` ; vidéo et PDF des conditions sur la fiche ; `start_time`, `end_time` et `hours_per_day` sur la réservation. **Chauffeur** : retirer du formulaire `day_start`, `day_end` et `late_fee_per_day` ; vidéo et PDF facultatifs ; zone de mise à disposition obligatoire pour envoyer [l'annonce](#annonces) |
+| 2.3 | 16/12/2026 | [Barème d'annulation unique](#suivre-annuler-confirmer) (`tiered` ou `free`) : le chauffeur ne choisit plus `cancellation_policy` |
+| 2.2 | 16/12/2026 | [`check-vehicle`](#annonces) à appeler avant le formulaire d'annonce ; `missing_details` explique ce qui manque |
+| 2.1 | 11/12/2026 | Locations longues : exemples et règles détaillés |
+| 2.0 | 10/12/2026 | [Locations longues](#locations-longues--ce-qui-est-nouveau) : paiement par périodes, prolongation, arrêt |
+| 1.0 | 07/12/2026 | Première version : annonces, réservation, paiement, livraison et retour |
+
+**Votre copie n'a pas de numéro de version ?** Elle est antérieure à cet historique. Cherchez dans le fichier, dans cet
+ordre : `start_time` → 3.0 ; `tiered` → 2.3 ; `check-vehicle` → 2.2 ; « ce qui est nouveau » → 2.1 ; `extensions` → 2.0 ;
+sinon 1.0.
+
 Ce guide s'adresse aux développeurs des apps **client** et **chauffeur**. Paiement : voir
 [INTEGRATION_MOBILE_PAIEMENT_JEKO.md](INTEGRATION_MOBILE_PAIEMENT_JEKO.md). Temps réel : voir [REVERB.md](REVERB.md).
 
