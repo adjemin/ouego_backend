@@ -43,7 +43,7 @@ class RentalListingFactory extends Factory
             'condition' => RentalListing::CONDITION_GOOD,
             'payload_tonnes' => 10,
             'bucket_volume_m3' => 8,
-            'conditions' => ['fuel' => 'customer', 'usage_zone' => 'intercity', 'day_start' => '07:00', 'day_end' => '18:00'],
+            'conditions' => ['fuel' => 'customer', 'usage_zone' => 'intercity'],
             'departure_address' => 'Koumassi, Abidjan',
             'departure_latitude' => 5.30,
             'departure_longitude' => -4.00,

@@ -40,7 +40,7 @@ class Rental extends Model
     const SHIFTS = [self::SHIFT_DAY, self::SHIFT_NIGHT, self::SHIFT_DOUBLE];
 
     protected $fillable = [
-        'reference', 'rental_listing_id', 'engin_id', 'driver_id', 'customer_id', 'start_date', 'end_date',
+        'reference', 'rental_listing_id', 'engin_id', 'driver_id', 'customer_id', 'start_date', 'end_date', 'start_time',
         'blocked_until', 'shift', 'days', 'site_address', 'site_latitude', 'site_longitude', 'site_city', 'unit_price',
         'rental_amount', 'distance_km', 'km_price', 'delivery_amount', 'total_amount', 'commission_amount',
         'driver_amount', 'conditions_snapshot', 'is_out_of_city', 'driver_expenses_per_day', 'status',

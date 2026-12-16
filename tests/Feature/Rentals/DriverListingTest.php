@@ -103,7 +103,7 @@ class DriverListingTest extends TestCase
 
     public static function invalidFields(): array
     {
-        $conditions = ['fuel' => 'customer', 'usage_zone' => 'city', 'day_start' => '07:00', 'day_end' => '18:00'];
+        $conditions = ['fuel' => 'customer', 'usage_zone' => 'city'];
 
         return [
             'prix nul' => [['day_price' => 0]],
@@ -120,7 +120,10 @@ class DriverListingTest extends TestCase
             'latitude impossible' => [['departure_latitude' => 95, 'departure_longitude' => -4]],
             'latitude sans longitude' => [['departure_latitude' => 5.3]],
             'carburant inconnu' => [['conditions' => ['fuel' => 'moitié'] + $conditions]],
-            'heure invalide' => [['conditions' => ['day_start' => '7h'] + $conditions]],
+            'document qui n\'est pas un PDF' => [['conditions' => ['document_url' => 'https://a.test/contrat.docx'] + $conditions]],
+            'vidéo de 31 secondes' => [['video_url' => 'https://a.test/v.mp4', 'video_duration_seconds' => 31]],
+            'vidéo sans durée' => [['video_url' => 'https://a.test/v.mp4']],
+            'vidéo non http' => [['video_url' => 'javascript://a.test/v.mp4', 'video_duration_seconds' => 10]],
             'texte trop long' => [['conditions' => ['text' => str_repeat('a', 1001)] + $conditions]],
         ];
     }
@@ -159,11 +162,12 @@ class DriverListingTest extends TestCase
             'état' => ['condition', ['condition' => null]],
             'charge utile' => ['payload_tonnes', ['payload_tonnes' => null]],
             'volume de benne' => ['bucket_volume_m3', ['bucket_volume_m3' => null]],
-            'conditions' => ['conditions.fuel', ['conditions' => ['usage_zone' => 'city', 'day_start' => '07:00', 'day_end' => '18:00']]],
+            'conditions' => ['conditions.fuel', ['conditions' => ['usage_zone' => 'city']]],
             'photo arrière' => ['photos.back', [], [], ['back']],
             'intérieur ou benne' => ['photos.interior', [], [], ['bucket']],
             'moins de 4 photos' => ['photos', [], [], ['back']],
             'point de départ' => ['departure', ['departure_latitude' => null, 'departure_longitude' => null]],
+            'adresse du point de départ' => ['departure', ['departure_address' => null]],
             'distance maximale' => ['max_distance_km', ['max_distance_km' => null]],
             'immatriculation' => ['immatriculation', [], ['immatriculation' => null]],
             'numéro de carte grise' => ['carte_grise', [], ['numero_carte_grise' => null]],
@@ -323,6 +327,8 @@ class DriverListingTest extends TestCase
             'état' => [['condition' => 'new']],
             'charge utile' => [['payload_tonnes' => 12]],
             'volume' => [['bucket_volume_m3' => 9]],
+            'vidéo' => [['video_url' => 'https://files.ouego.test/tour.mp4', 'video_duration_seconds' => 30]],
+            'PDF des conditions' => [['conditions' => ['fuel' => 'customer', 'usage_zone' => 'city', 'document_url' => 'https://files.ouego.test/o/docs%2FContrat.PDF?alt=media']]],
             'photos' => [['photos' => array_map(
                 fn ($p) => ['url' => "https://files.ouego.test/new-{$p}.jpg", 'position' => $p],
                 ['front', 'back', 'side', 'bucket'],
@@ -338,6 +344,30 @@ class DriverListingTest extends TestCase
         $this->api('PUT', "/{$listing->id}", ['condition' => 'good'])->assertOk();
 
         $this->assertFalse($listing->fresh()->is_new_verified);
+    }
+
+    /** @test */
+    public function the_video_is_shown_then_removed()
+    {
+        $listing = $this->own(['status' => RentalListing::DRAFT]);
+
+        $this->api('PUT', "/{$listing->id}", ['video_url' => 'https://files.ouego.test/tour.mp4', 'video_duration_seconds' => 28])
+            ->assertOk()->assertJsonPath('data.video', ['url' => 'https://files.ouego.test/tour.mp4', 'duration_seconds' => 28]);
+        $this->api('PUT', "/{$listing->id}", ['video_url' => null])->assertOk()->assertJsonPath('data.video', null);
+        $this->assertNull($listing->fresh()->video_duration_seconds);
+    }
+
+    /** @test */
+    public function driver_hours_and_late_fees_are_ignored()
+    {
+        $old = ['fuel' => 'customer', 'usage_zone' => 'city', 'day_start' => '07:00', 'day_end' => '18:00', 'late_fee_per_day' => 10000];
+        $listing = $this->own(['conditions' => $old]);
+        $expected = ['fuel' => 'customer', 'usage_zone' => 'city'];
+
+        // Annonce enregistrée avant leur retrait, puis ancienne version de l'app qui les envoie encore
+        $this->assertEquals($expected, $this->api('GET', "/{$listing->id}")->assertOk()->json('data.conditions'));
+        $this->api('PUT', "/{$listing->id}", ['conditions' => $old])->assertOk();
+        $this->assertEquals($expected, $listing->fresh()->conditions);
     }
 
     /** @test */

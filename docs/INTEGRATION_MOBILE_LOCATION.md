@@ -117,7 +117,13 @@ calendrier (par défaut, celui du début). La réponse contient les champs de la
   "photos": [{ "url": "https://…/front.jpg", "position": "front" }],
   "description": "Camion révisé en novembre",
   "mileage_km": null, "min_days": 1, "max_days": null,
-  "conditions": { "fuel": "customer", "usage_zone": "intercity", "day_start": "07:00", "day_end": "18:00" },
+  "conditions": { "fuel": "customer", "usage_zone": "intercity", "document_url": "https://…/contrat.pdf" },
+  "video": { "url": "https://…/tour.mp4", "duration_seconds": 28 },
+  "work_day": [
+    { "shift": "day", "hours": 8, "start_from": "05:00", "start_to": "14:00" },
+    { "shift": "night", "hours": 8, "start_from": "18:00", "start_to": "22:00" },
+    { "shift": "double", "hours": 16, "start_from": "05:00", "start_to": "15:00" }
+  ],
   "refused_products": ["ciment"], "refused_products_text": null,
   "is_available": true,
   "unavailable_days": ["2026-12-20", "2026-12-21"],
@@ -131,7 +137,13 @@ calendrier (par défaut, celui du début). La réponse contient les champs de la
 ```
 
 `conditions.fuel` : `customer` (à la charge du client) ou `included`. `usage_zone` : `city`, `intercity`, `no_abroad`.
-Facultatifs : `deposit_amount`, `overtime_hour_price`, `late_fee_per_day`, `text`.
+Facultatifs : `deposit_amount`, `overtime_hour_price` (au-delà des heures de la journée), `text`, `document_url`.
+
+`document_url` : contrat ou conditions du propriétaire, en PDF. Afficher un bouton « Télécharger les conditions (PDF) »
+**avant** la case d'acceptation. `video` : courte vidéo du véhicule, ou `null`.
+
+**C'est le client qui choisit l'heure d'ouverture du chantier**, la même chaque jour. Une journée compte 8 h à partir de
+cette heure (16 h pour `double`). Proposer les heures de `work_day` pour le créneau choisi.
 
 Si `is_out_of_city` est vrai, le client paie la nourriture et le logement du chauffeur, en dehors de l'app. Afficher la
 règle, et `driver_expenses_per_day` s'il est renseigné, avec une case à cocher.
@@ -165,11 +177,14 @@ POST /api/v1/rentals
 ```json
 {
   "rental_listing_id": 1, "start_date": "2026-12-15", "end_date": "2026-12-17", "shift": "day",
-  "site_address": "Cocody, Abidjan", "latitude": 5.36, "longitude": -3.98,
+  "start_time": "07:30", "site_address": "Cocody, Abidjan", "latitude": 5.36, "longitude": -3.98,
   "accept_conditions": true, "accept_driver_expenses": false,
   "expected_total": 174000, "listing_revision": 3
 }
 ```
+
+`start_time` (obligatoire, `HH:MM`) : ouverture du chantier. Hors des heures de `work_day`, ou déjà passée aujourd'hui : 422
+avec un message à afficher.
 
 `expected_total` est le total affiché. Il sert seulement de contrôle : le prix est recalculé par le serveur. S'il a changé :
 
@@ -254,10 +269,11 @@ période 1 peut aussi se payer par cette route.
   "rental_listing_id": 1,
   "vehicle": { "brand": "Renault", "type_engin": "camion-benne", "model": "6-roues-8m3", "year": 2020, "photo": "https://…" },
   "start_date": "2026-12-15", "end_date": "2026-12-17", "shift": "day", "days": 3,
+  "start_time": "07:30", "end_time": "15:30", "hours_per_day": 8,
   "site_address": "Cocody, Abidjan", "site_latitude": 5.36, "site_longitude": -3.98,
   "unit_price": 50000, "rental_amount": 150000, "distance_km": 12, "km_price": 1000,
   "delivery_amount": 24000, "total_amount": 174000, "currency_code": "XOF",
-  "conditions": { "fuel": "customer", "usage_zone": "intercity", "day_start": "07:00", "day_end": "18:00" },
+  "conditions": { "fuel": "customer", "usage_zone": "intercity" },
   "is_out_of_city": false, "driver_expenses_per_day": null,
   "respond_by": null, "confirmed_at": null, "delivered_at": null, "received_at": null, "returned_at": null,
   "cancelled_at": null, "cancelled_by": null, "cancel_reason": null,
@@ -284,6 +300,9 @@ période 1 peut aussi se payer par cette route.
 | `summary.refunded` | Remboursements dus, y compris ceux encore en cours de traitement |
 
 Après un arrêt, `paid` peut dépasser `total` : le client a réellement payé `paid` − `refunded`.
+
+`start_time`, `end_time` et `hours_per_day` : à afficher au client **et au chauffeur**. `end_time` peut tomber le
+lendemain. Les trois sont `null` sur les anciennes réservations, dont `conditions` garde `day_start` et `day_end`.
 
 `driver` est rempli à partir de `CONFIRMED` : c'est le conducteur désigné, ou le propriétaire.
 
@@ -315,6 +334,9 @@ changé entre-temps, rien n'est annulé : afficher le nouveau montant et redeman
 ```
 
 ### Prolonger
+
+**Chantier pas terminé : le client ajoute des jours**, il n'y a plus de frais par jour de retard. Afficher « Ajouter des
+jours » sur toute location `ONGOING`, et le rappeler le dernier jour : après la fin, ce n'est plus possible.
 
 Possible quand la location est `ONGOING` et que sa fin n'est pas passée, au prix actuel de l'annonce, sans nouvelle
 livraison.
@@ -455,7 +477,7 @@ et `date_mise_en_production` (`2020` ou `2020-05-01`). Immatriculation déjà pr
   "refused_products": ["ciment"], "refused_products_text": null, "description": "Camion révisé en novembre",
   "departure_address": "Koumassi, Abidjan", "departure_latitude": 5.30, "departure_longitude": -4.00,
   "max_distance_km": 50,
-  "conditions": { "fuel": "customer", "usage_zone": "intercity", "day_start": "07:00", "day_end": "18:00" },
+  "conditions": { "fuel": "customer", "usage_zone": "intercity" },
   "photos": [
     { "url": "https://…/front.jpg", "position": "front" }, { "url": "https://…/back.jpg", "position": "back" },
     { "url": "https://…/side.jpg", "position": "side" }, { "url": "https://…/bucket.jpg", "position": "bucket" }
@@ -464,6 +486,21 @@ et `date_mise_en_production` (`2020` ou `2020-05-01`). Immatriculation déjà pr
 ```
 
 `photos` et `conditions` remplacent la valeur précédente : toujours les envoyer en entier.
+
+**Horaires et retard : retirer ces champs du formulaire.** `day_start`, `day_end` et `late_fee_per_day` n'existent plus ;
+une ancienne version qui les envoie n'a pas d'erreur, ils sont ignorés et absents des réponses.
+
+**PDF des conditions** (facultatif) : `conditions.document_url`, adresse http(s) d'un fichier dont le nom finit par
+`.pdf`. Le client le télécharge avant de réserver.
+
+**Vidéo** (facultative) : `video_url` et `video_duration_seconds` (1 à 30), envoyés ensemble ; `"video_url": null` la retire.
+Limiter l'enregistrement à 30 s et couper une vidéo plus longue **dans l'app** : le serveur ne reçoit que l'adresse et ne peut
+pas mesurer la durée. La réponse contient `video: { url, duration_seconds }`.
+
+L'app héberge la vidéo et le PDF comme les photos, puis envoie leur adresse. En changer renvoie l'annonce en validation.
+
+**Zone de mise à disposition** : `departure_address`, `departure_latitude` et `departure_longitude` sont tous les trois
+obligatoires pour envoyer l'annonce. Proposer la recherche d'adresse et un repère à placer sur la carte.
 
 `min_days` et `max_days` : de 1 à 365 ; `max_days` à `null`, pas de limite propre à l'annonce. Elle s'applique aussi aux
 prolongations, en comptant la durée totale.
@@ -523,13 +560,13 @@ dans la liste) : il contient alors aussi les champs de l'annonce (`listing`).
 | `day_price`, `condition`, `payload_tonnes`, `max_distance_km`, `departure` | Champs de l'annonce |
 | `bucket_volume_m3` | Camions-bennes seulement |
 | `photos`, `photos.front`, `photos.back`, `photos.side`, `photos.interior` | 4 à 10 photos ; `photos.interior` accepte `interior` ou `bucket` |
-| `conditions.fuel`, `conditions.usage_zone`, `conditions.day_start`, `conditions.day_end` | Conditions |
+| `conditions.fuel`, `conditions.usage_zone` | Conditions |
 | `year`, `immatriculation`, `carte_grise`, `model` | À compléter sur le véhicule |
 | `model_km_price` | Prix au km non réglé par Ouego : contacter le support |
 
 Statuts : `DRAFT` → `PENDING_REVIEW` → `PUBLISHED` ou `REJECTED` (`rejection_reason`) ; `PUBLISHED` ↔ `SUSPENDED`.
 
-Changer le prix, les photos, l'état, la capacité ou les papiers du véhicule renvoie l'annonce en validation : elle est
+Changer le prix, les photos, la vidéo, le PDF, l'état, la capacité ou les papiers du véhicule renvoie l'annonce en validation : elle est
 masquée en attendant. Si une information obligatoire du véhicule est effacée, l'annonce redevient `DRAFT`. **Prévenir le chauffeur avant d'enregistrer.** Les réservations existantes ne changent pas.
 
 ### Réservations

@@ -51,6 +51,17 @@ class RentalPaymentTest extends TestCase
         $this->listing = $this->listing();
     }
 
+    /** Réservée le premier jour avant l'ouverture du chantier, encore payable tard le soir (paiement long chez l'opérateur). */
+    private function bookedOnTheFirstDay(string $now): Rental
+    {
+        Carbon::setTestNow('2026-12-15 13:00:00');
+        $rental = $this->booked(['start_time' => '14:00']);
+        $rental->update(['payment_expires_at' => '2026-12-16 00:30:00']);
+        Carbon::setTestNow($now);
+
+        return $rental;
+    }
+
     private function booked(array $data = []): Rental
     {
         return Rental::findOrFail($this->book($this->listing, $this->customer, $data)->assertOk()->json('data.id'));
@@ -170,8 +181,7 @@ class RentalPaymentTest extends TestCase
     /** @test */
     public function a_payment_confirmed_after_the_first_day_cancels_and_refunds()
     {
-        Carbon::setTestNow('2026-12-15 23:50:00');
-        $rental = $this->booked();
+        $rental = $this->bookedOnTheFirstDay('2026-12-15 23:50:00');
         $paymentId = $this->pay($rental)->assertOk()->json('data.id');
 
         Carbon::setTestNow('2026-12-16 00:01:00');
@@ -187,8 +197,7 @@ class RentalPaymentTest extends TestCase
     /** @test */
     public function a_payment_cannot_start_after_the_first_day()
     {
-        Carbon::setTestNow('2026-12-15 23:50:00');
-        $rental = $this->booked();
+        $rental = $this->bookedOnTheFirstDay('2026-12-15 23:50:00');
 
         Carbon::setTestNow('2026-12-16 00:01:00');
         $this->pay($rental)->assertStatus(400)->assertJsonPath('message', 'Le délai de paiement est dépassé');
@@ -197,8 +206,7 @@ class RentalPaymentTest extends TestCase
     /** @test */
     public function respond_by_never_exceeds_the_first_day()
     {
-        Carbon::setTestNow('2026-12-15 23:30:00');
-        $rental = $this->booked();
+        $rental = $this->bookedOnTheFirstDay('2026-12-15 23:30:00');
         $this->confirm($this->pay($rental)->json('data.id'));
 
         $this->assertSame('2026-12-15 23:59:59', $rental->fresh()->respond_by->toDateTimeString());

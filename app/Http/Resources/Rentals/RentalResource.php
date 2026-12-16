@@ -4,6 +4,7 @@ namespace App\Http\Resources\Rentals;
 
 use App\Models\Rental;
 use App\Models\RentalPeriod;
+use App\Rentals\WorkDay;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Illuminate\Support\Collection;
@@ -56,6 +57,10 @@ abstract class RentalResource extends JsonResource
             'start_date' => $this->start_date->toDateString(),
             'end_date' => $this->end_date->toDateString(),
             'shift' => $this->shift,
+            // Vides sur les réservations faites avant que le client choisisse l'heure
+            'start_time' => $this->start_time,
+            'end_time' => $this->start_time ? WorkDay::endTime($this->shift, $this->start_time) : null,
+            'hours_per_day' => $this->start_time ? WorkDay::hours($this->shift) : null,
             'days' => $this->days,
             'site_address' => $this->site_address,
             'site_latitude' => $this->site_latitude,

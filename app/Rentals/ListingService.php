@@ -19,13 +19,13 @@ use Illuminate\Support\Facades\DB;
  */
 class ListingService
 {
-    /** Un changement de ces champs fait repasser l'annonce par la validation (les photos aussi). */
-    private const REVIEWED_FIELDS = ['day_price', 'night_price', 'condition', 'payload_tonnes', 'bucket_volume_m3'];
+    /** Un changement de ces champs fait repasser l'annonce par la validation (les photos et le PDF des conditions aussi). */
+    private const REVIEWED_FIELDS = ['day_price', 'night_price', 'condition', 'payload_tonnes', 'bucket_volume_m3', 'video_url'];
 
     /** Statuts où l'annonce a déjà été soumise : elle doit rester complète. */
     private const SUBMITTED = [RentalListing::PENDING_REVIEW, RentalListing::PUBLISHED, RentalListing::SUSPENDED];
 
-    private const REQUIRED_CONDITIONS = ['fuel', 'usage_zone', 'day_start', 'day_end'];
+    private const REQUIRED_CONDITIONS = ['fuel', 'usage_zone'];
 
     private const MIN_PHOTOS = 4;
 
@@ -64,10 +64,14 @@ class ListingService
 
         return DB::transaction(function () use ($listing, $data) {
             $listing = RentalListing::whereKey($listing->id)->lockForUpdate()->firstOrFail();
+            $document = $listing->conditions['document_url'] ?? null;
             $listing->fill(Arr::except($data, ['photos', 'engin_id']));
+            if ($listing->video_url === null) {
+                $listing->video_duration_seconds = null;
+            }
             $this->checkDurations($listing);
 
-            $needsReview = $listing->isDirty(self::REVIEWED_FIELDS);
+            $needsReview = $listing->isDirty(self::REVIEWED_FIELDS) || $document !== ($listing->conditions['document_url'] ?? null);
             if ($listing->isDirty('condition')) {
                 $listing->is_new_verified = false;
             }
@@ -172,7 +176,7 @@ class ListingService
             'condition' => $listing->condition !== null,
             'payload_tonnes' => $listing->payload_tonnes !== null,
             'bucket_volume_m3' => $car?->type_engin !== self::TIPPER || $listing->bucket_volume_m3 !== null,
-            'departure' => $listing->departure_latitude !== null && $listing->departure_longitude !== null,
+            'departure' => $listing->departure_latitude !== null && $listing->departure_longitude !== null && filled($listing->departure_address),
             'max_distance_km' => $listing->max_distance_km !== null,
             'photos' => $positions->count() >= self::MIN_PHOTOS,
             'photos.front' => $positions->contains('front'),
