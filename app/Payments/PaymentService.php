@@ -142,6 +142,14 @@ class PaymentService
         return $payment->fresh();
     }
 
+    /** Montant réellement demandé au client pour une somme due : le montant fixe en mode test, sinon la somme elle-même. */
+    public function chargedAmount(int $amount): int
+    {
+        $testAmount = (int) config('payments.test_amount');
+
+        return $testAmount > 0 && ! app()->environment('production') ? $testAmount : $amount;
+    }
+
     /**
      * Mode test (PAYMENT_TEST_AMOUNT) : remplace le montant par un petit montant fixe pour tester avec de
      * vrais paiements sans payer le total. Jamais en production, même si la variable y est définie.
@@ -165,7 +173,7 @@ class PaymentService
             'test_amount' => $testAmount,
         ]);
 
-        return $testAmount;
+        return $this->chargedAmount($amount);
     }
 
     /**

@@ -100,6 +100,22 @@ class RentalPeriodPaymentTest extends TestCase
     }
 
     /** @test */
+    public function the_second_period_is_paid_in_test_amount_mode()
+    {
+        $rental = $this->ongoing();
+        config(['payments.test_amount' => 10]);
+
+        $paymentId = $this->payPeriod($rental, 2)->assertOk()->json('data.id');
+        $this->assertSame(10, (int) Payment::findOrFail($paymentId)->amount);
+        $this->confirm($paymentId);
+
+        $second = $this->period($rental, 2);
+        $this->assertSame([RentalPeriod::PAID, $paymentId], [$second->status, $second->payment_id]);
+        $this->assertSame('PAID', $second->invoice->status);
+        $this->assertSame(0, PaymentRefund::count());
+    }
+
+    /** @test */
     public function period_three_cannot_be_paid_before_period_two()
     {
         $rental = $this->ongoing();
