@@ -116,7 +116,7 @@ class RentalPeriods
         $period = RentalPeriod::whereKey($period->id)->lockForUpdate()->firstOrFail();
 
         // Paiement lancé avant que la période ne grandisse : remboursé tel quel, la période reste à payer
-        if ($period->status === RentalPeriod::UNPAID && (int) $payment->amount < $period->amount) {
+        if ($period->status === RentalPeriod::UNPAID && (int) $payment->amount < $this->payments->chargedAmount($period->amount)) {
             Log::warning('Location : paiement inférieur au montant de la période, remboursé', ['rental_period_id' => $period->id, 'payment_id' => $payment->id]);
 
             Invoice::whereKey($payment->invoice_id)->update(['status' => Invoice::UNPAID, 'is_paid_by_customer' => false]);
