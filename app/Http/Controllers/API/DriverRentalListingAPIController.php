@@ -22,7 +22,7 @@ class DriverRentalListingAPIController extends AppBaseController
 
     public function index(): JsonResponse
     {
-        $listings = RentalListing::with(['engin', 'photos'])
+        $listings = RentalListing::notArchived()->with(['engin', 'photos'])
             ->where('driver_id', auth('api-drivers')->id())
             ->orderByDesc('id')
             ->get();
@@ -72,6 +72,13 @@ class DriverRentalListingAPIController extends AppBaseController
         return $this->respond($this->listings->resume($this->own($id)), 'Annonce de nouveau publiée');
     }
 
+    public function destroy($id): JsonResponse
+    {
+        $this->listings->delete($this->own($id));
+
+        return $this->sendSuccess('Annonce supprimée avec succès');
+    }
+
     public function unavailabilities($id): JsonResponse
     {
         $days = $this->own($id)->unavailabilities()->where('end_date', '>=', today())->get();
@@ -105,10 +112,10 @@ class DriverRentalListingAPIController extends AppBaseController
         ];
     }
 
-    /** L'annonce d'un autre chauffeur répond comme une annonce inexistante. */
+    /** L'annonce d'un autre chauffeur, ou archivée, répond comme une annonce inexistante. */
     private function own($id): RentalListing
     {
-        return RentalListing::where('driver_id', auth('api-drivers')->id())->whereKey((int) $id)->first()
+        return RentalListing::notArchived()->where('driver_id', auth('api-drivers')->id())->whereKey((int) $id)->first()
             ?? throw new RentalRefused('Annonce introuvable', 404);
     }
 

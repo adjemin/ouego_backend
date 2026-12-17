@@ -191,6 +191,7 @@ Route::prefix('v1/')->group(function () {
             Route::post('/', 'store');
             Route::get('{id}', 'show');
             Route::put('{id}', 'update');
+            Route::delete('{id}', 'destroy');
             Route::put('{id}/submit', 'submit');
             Route::put('{id}/suspend', 'suspend');
             Route::put('{id}/resume', 'resume');
