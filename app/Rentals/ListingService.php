@@ -44,6 +44,8 @@ class ListingService
                 $listing = new RentalListing(Arr::except($data, ['photos', 'engin_id']));
                 $listing->engin_id = $car->id;
                 $listing->driver_id = $driver->id;
+                // Supprimer puis recréer l'annonce n'efface pas un recul dans la recherche
+                $listing->demoted_until = RentalListing::where('engin_id', $car->id)->max('demoted_until');
                 $this->checkDurations($listing);
                 $listing->save();
                 $this->replacePhotos($listing, $data['photos'] ?? []);
@@ -119,6 +121,24 @@ class ListingService
     {
         return $this->transition($listing, [RentalListing::SUSPENDED], 'Cette annonce n\'est pas suspendue',
             fn (RentalListing $listing) => $listing->update(['status' => RentalListing::PUBLISHED]));
+    }
+
+    /** Supprime l'annonce, ou l'archive si des réservations passées s'y rattachent. */
+    public function delete(RentalListing $listing): void
+    {
+        DB::transaction(function () use ($listing) {
+            // Même verrou que la réservation : l'une passe entièrement avant l'autre
+            Driver::whereKey($listing->driver_id)->lockForUpdate()->first();
+            $listing = RentalListing::whereKey($listing->id)->lockForUpdate()->firstOrFail();
+
+            if ($listing->rentals()->whereIn('status', Rental::IN_PROGRESS)->exists()) {
+                throw new RentalRefused("Ce véhicule a une réservation en cours ou à venir : vous pourrez supprimer l'annonce une fois la location terminée");
+            }
+
+            $listing->rentals()->exists()
+                ? $listing->update(['status' => RentalListing::ARCHIVED])
+                : $listing->delete();
+        });
     }
 
     /** Bloque des jours. Les jours déjà réservés sont refusés ; ceux d'une remise en état peuvent être prolongés. */
@@ -214,7 +234,7 @@ class ListingService
     {
         $car = $this->ownCar($driver, $carId);
         $details = ListingGaps::explain(array_keys(array_filter($this->vehicleChecks($car), fn (bool $ok) => ! $ok)), $car);
-        $listing = RentalListing::where('engin_id', $car->id)->first();
+        $listing = RentalListing::notArchived()->where('engin_id', $car->id)->first();
 
         return [
             'can_create' => ! $details && ! $listing,

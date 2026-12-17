@@ -21,6 +21,8 @@ class RentalListing extends Model
     const PUBLISHED = 'PUBLISHED';
     const REJECTED = 'REJECTED';
     const SUSPENDED = 'SUSPENDED';
+    /** Supprimée par le chauffeur, gardée pour ses réservations passées. Il ne la voit plus. */
+    const ARCHIVED = 'ARCHIVED';
 
     const CONDITION_NEW = 'new';
     const CONDITION_GOOD = 'good';
@@ -70,6 +72,11 @@ class RentalListing extends Model
         'decision_notified_at' => 'datetime',
         'demoted_until' => 'datetime',
     ];
+
+    public function scopeNotArchived(Builder $query): void
+    {
+        $query->where('rental_listings.status', '<>', self::ARCHIVED);
+    }
 
     /** Publiée, par un chauffeur dont le compte est utilisable. Il n'a pas besoin d'être en ligne. */
     public function scopeVisible(Builder $query): void

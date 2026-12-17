@@ -1,10 +1,11 @@
 # Location de véhicules avec chauffeur — intégration dans les apps mobiles
 
-> **Version 3.0 — 16 décembre 2026**
+> **Version 3.1 — 16 décembre 2026**
 
 | Version | Date | Ce qui change pour les apps |
 |---|---|---|
-| **3.0** | 16/12/2026 | **Client** : `start_time` [obligatoire pour réserver](#réserver), choisi parmi les heures de `work_day` ; vidéo et PDF des conditions sur la fiche ; `start_time`, `end_time` et `hours_per_day` sur la réservation. **Chauffeur** : retirer du formulaire `day_start`, `day_end` et `late_fee_per_day` ; vidéo et PDF facultatifs ; zone de mise à disposition obligatoire pour envoyer [l'annonce](#annonces) |
+| **3.1** | 16/12/2026 | **Chauffeur** : [supprimer une annonce](#supprimer-une-annonce), `DELETE drivers/rental-listings/{id}` |
+| 3.0 | 16/12/2026 | **Client** : `start_time` [obligatoire pour réserver](#réserver), choisi parmi les heures de `work_day` ; vidéo et PDF des conditions sur la fiche ; `start_time`, `end_time` et `hours_per_day` sur la réservation. **Chauffeur** : retirer du formulaire `day_start`, `day_end` et `late_fee_per_day` ; vidéo et PDF facultatifs ; zone de mise à disposition obligatoire pour envoyer [l'annonce](#annonces) |
 | 2.3 | 16/12/2026 | [Barème d'annulation unique](#suivre-annuler-confirmer) (`tiered` ou `free`) : le chauffeur ne choisit plus `cancellation_policy` |
 | 2.2 | 16/12/2026 | [`check-vehicle`](#annonces) à appeler avant le formulaire d'annonce ; `missing_details` explique ce qui manque |
 | 2.1 | 11/12/2026 | Locations longues : exemples et règles détaillés |
@@ -481,6 +482,7 @@ et `date_mise_en_production` (`2020` ou `2020-05-01`). Immatriculation déjà pr
 | `PUT drivers/rental-listings/{id}` | Modifier : n'envoyer que les champs changés |
 | `PUT drivers/rental-listings/{id}/submit` | Envoyer à la validation |
 | `PUT drivers/rental-listings/{id}/suspend`, `…/resume` | Masquer, republier |
+| `DELETE drivers/rental-listings/{id}` | [Supprimer l'annonce](#supprimer-une-annonce) |
 | `GET`, `POST drivers/rental-listings/{id}/unavailabilities` | Jours bloqués `{start_date, end_date, reason?}` |
 | `DELETE drivers/rental-listings/{id}/unavailabilities/{unavailabilityId}` | Libérer des jours |
 
@@ -583,6 +585,24 @@ Statuts : `DRAFT` → `PENDING_REVIEW` → `PUBLISHED` ou `REJECTED` (`rejection
 
 Changer le prix, les photos, la vidéo, le PDF, l'état, la capacité ou les papiers du véhicule renvoie l'annonce en validation : elle est
 masquée en attendant. Si une information obligatoire du véhicule est effacée, l'annonce redevient `DRAFT`. **Prévenir le chauffeur avant d'enregistrer.** Les réservations existantes ne changent pas.
+
+### Supprimer une annonce
+
+`DELETE drivers/rental-listings/{id}`, sans corps, quel que soit le statut de l'annonce. Demander confirmation avant l'appel :
+la suppression est définitive.
+
+```json
+{ "success": true, "message": "Annonce supprimée avec succès" }
+```
+
+| Code | Cas | Action dans l'app |
+|---|---|---|
+| 200 | Supprimée | La retirer de la liste. Le véhicule peut recevoir une nouvelle annonce, à valider par Ouego |
+| 400 | Réservation en cours ou à venir, même en attente de paiement | Afficher `message` et, si l'annonce est `PUBLISHED`, proposer de la suspendre |
+| 404 | Annonce introuvable ou déjà supprimée | Recharger la liste |
+
+Les réservations passées restent dans « Mes locations » et leurs versements ne changent pas. Une ancienne notification peut
+encore ouvrir une annonce supprimée : gérer le 404.
 
 ### Réservations
 

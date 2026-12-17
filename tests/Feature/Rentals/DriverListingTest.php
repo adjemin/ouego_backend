@@ -4,6 +4,7 @@ namespace Tests\Feature\Rentals;
 
 use App\Models\Driver;
 use App\Models\Engin;
+use App\Models\Rental;
 use App\Models\RentalListing;
 use App\Models\TypeEnginModel;
 use Illuminate\Support\Facades\Http;
@@ -480,5 +481,92 @@ class DriverListingTest extends TestCase
             $this->api('PUT', "/{$listing->id}/suspend")->assertStatus(400);
             $this->assertSame($status, $listing->fresh()->status);
         }
+    }
+
+    /** @test */
+    public function a_listing_without_rental_is_deleted_and_the_vehicle_can_be_listed_again()
+    {
+        foreach ([RentalListing::DRAFT, RentalListing::PENDING_REVIEW, RentalListing::PUBLISHED, RentalListing::REJECTED, RentalListing::SUSPENDED] as $status) {
+            $listing = $this->own(['status' => $status]);
+            $listing->unavailabilities()->create(['start_date' => '2027-02-01', 'end_date' => '2027-02-02']);
+
+            $this->api('DELETE', "/{$listing->id}")->assertOk()->assertJsonPath('message', 'Annonce supprimée avec succès');
+
+            $this->assertModelMissing($listing);
+            $this->assertSame(0, $listing->photos()->count() + $listing->unavailabilities()->count());
+            $this->api('POST', '', ['engin_id' => $listing->engin_id])->assertOk();
+        }
+    }
+
+    /** @test */
+    public function a_listing_with_a_current_or_coming_rental_is_not_deleted()
+    {
+        foreach (Rental::IN_PROGRESS as $status) {
+            $listing = $this->listing();
+            $this->rental($status, ['rental_listing_id' => $listing->id]);
+
+            $this->actingAs($listing->driver, 'api-drivers')->deleteJson(self::URL."/{$listing->id}")
+                ->assertStatus(400)
+                ->assertJsonPath('message', 'Ce véhicule a une réservation en cours ou à venir : vous pourrez supprimer l\'annonce une fois la location terminée');
+
+            $this->assertSame(RentalListing::PUBLISHED, $listing->fresh()->status);
+        }
+    }
+
+    /** @test */
+    public function a_listing_with_only_past_rentals_is_archived_and_leaves_the_driver_s_list()
+    {
+        foreach ([Rental::FINISHED, Rental::CLOSED, Rental::CANCELLED] as $status) {
+            $listing = $this->listing();
+            $rental = $this->rental($status, ['rental_listing_id' => $listing->id]);
+            $this->driver = $listing->driver;
+
+            $this->api('DELETE', "/{$listing->id}")->assertOk()->assertJsonPath('message', 'Annonce supprimée avec succès');
+
+            $this->assertSame(RentalListing::ARCHIVED, $listing->fresh()->status);
+            $this->assertSame($listing->id, $rental->fresh()->rental_listing_id);
+            $this->assertCount(4, $listing->photos);
+            $this->assertSame([], $this->api('GET')->assertOk()->json('data'));
+            foreach ([['GET', ''], ['PUT', ''], ['PUT', '/submit'], ['PUT', '/resume'], ['DELETE', '']] as [$method, $action]) {
+                $this->api($method, "/{$listing->id}{$action}")->assertNotFound();
+            }
+        }
+    }
+
+    /** @test */
+    public function a_vehicle_whose_listing_is_archived_gets_a_single_new_one()
+    {
+        $archived = $this->own(['status' => RentalListing::ARCHIVED]);
+
+        $this->api('GET', "/check-vehicle/{$archived->engin_id}")->assertOk()
+            ->assertJsonPath('data.can_create', true)->assertJsonPath('data.listing', null);
+        $new = $this->api('POST', '', ['engin_id' => $archived->engin_id])->assertOk()->json('data.id');
+
+        $this->assertNotSame($archived->id, $new);
+        $this->api('POST', '', ['engin_id' => $archived->engin_id])
+            ->assertStatus(400)->assertJsonPath('message', 'Ce véhicule a déjà une annonce');
+    }
+
+    /** @test */
+    public function deleting_a_listing_does_not_lift_its_search_penalty()
+    {
+        $until = now()->addDays(10)->startOfSecond();
+        $listing = $this->own(['demoted_until' => $until]);
+        $this->rental(Rental::CANCELLED, ['rental_listing_id' => $listing->id]);
+
+        $this->api('DELETE', "/{$listing->id}")->assertOk();
+        $new = $this->api('POST', '', ['engin_id' => $listing->engin_id])->assertOk()->json('data.id');
+
+        $this->assertTrue($until->equalTo(RentalListing::findOrFail($new)->demoted_until));
+    }
+
+    /** @test */
+    public function a_driver_cannot_delete_the_listing_of_another()
+    {
+        $other = $this->listing();
+
+        $this->api('DELETE', "/{$other->id}")->assertNotFound();
+
+        $this->assertModelExists($other);
     }
 }

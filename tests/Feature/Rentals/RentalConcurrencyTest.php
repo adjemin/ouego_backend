@@ -5,7 +5,9 @@ namespace Tests\Feature\Rentals;
 use App\Models\Customer;
 use App\Models\Rental;
 use App\Models\RentalExtension;
+use App\Models\RentalListing;
 use App\Rentals\Exceptions\RentalRefused;
+use App\Rentals\ListingService;
 use App\Rentals\RentalBooking;
 use App\Rentals\RentalExtensions;
 use App\Jobs\SendSms;
@@ -42,6 +44,34 @@ class RentalConcurrencyTest extends TestCase
             $results,
         );
         $this->assertSame(1, Rental::count());
+    }
+
+    /** @test */
+    public function a_booking_and_a_deletion_of_the_listing_give_one_winner()
+    {
+        Carbon::setTestNow('2026-12-09 10:00:00');
+        $this->openMarketplace();
+        $this->fakeGoogle(12);
+        $listing = $this->listing();
+        $customer = $this->rentalCustomer();
+
+        $results = $this->race(
+            function () use ($listing) {
+                app(ListingService::class)->delete($listing);
+
+                return 'deleted';
+            },
+            fn () => app(RentalBooking::class)->create($customer, $listing, [
+                'start_date' => '2026-12-15', 'end_date' => '2026-12-17', 'shift' => 'day', 'start_time' => '14:00', 'site_address' => 'Cocody',
+                'latitude' => 5.36, 'longitude' => -3.98, 'accept_driver_expenses' => false, 'expected_total' => 174000,
+                'listing_revision' => $listing->revision,
+            ])->status,
+        );
+
+        $won = array_values(array_intersect($results, ['deleted', Rental::PAYMENT_PENDING]));
+        $this->assertCount(1, $won, implode(' | ', $results));
+        $this->assertSame($won[0] === 'deleted' ? 0 : 1, RentalListing::count());
+        $this->assertSame(RentalListing::count(), Rental::count());
     }
 
     /** @test */
