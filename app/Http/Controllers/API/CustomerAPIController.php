@@ -11,12 +11,12 @@ use Illuminate\Http\Request;
 use App\Http\Controllers\AppBaseController;
 use PHPOpenSourceSaver\JWTAuth\Facades\JWTAuth;
 use Illuminate\Support\Facades\Validator;
-use App\Services\OrangeSMSService;
+use App\Models\SmsMessage;
+use App\Sms\SmsSender;
 use App\Models\CustomerOTP;
 use App\Models\CustomerProfile;
 use App\Models\Commercial;
 use Carbon\Carbon;
-use MtnSmsCloud\MTNSMSApi;
 use App\Models\CustomerDevice;
 use App\Models\Order;
 use App\Models\Rental;
@@ -29,12 +29,12 @@ use Illuminate\Support\Facades\Log;
 class CustomerAPIController extends AppBaseController
 {
     private CustomerRepository $customerRepository;
-    private OrangeSMSService $orangeSMSService;
+    private SmsSender $smsSender;
 
-    public function __construct(CustomerRepository $customerRepo, OrangeSMSService $orangeSMSService)
+    public function __construct(CustomerRepository $customerRepo, SmsSender $smsSender)
     {
         $this->customerRepository = $customerRepo;
-        $this->orangeSMSService = $orangeSMSService;
+        $this->smsSender = $smsSender;
     }
 
     /**
@@ -428,11 +428,13 @@ class CustomerAPIController extends AppBaseController
             );
 
             if (!$isTestPhone) {
-                try{
-                    // Envoyer l'OTP par SMS
-                    $this->orangeSMSService->sendSMS("+" . $request->phone, "Votre code OTP est: {$otp}");
-                } catch (\Exception $e) {
-                    Log::error("Failed to send OTP SMS: " . $e->getMessage());
+                try {
+                    $this->smsSender->send('+'.$request->phone, "Votre code OTP est: {$otp}", SmsMessage::KIND_OTP);
+                } catch (\Throwable $e) {
+                    // Pas le message de l'erreur : il pourrait contenir le code
+                    Log::error('OTP non envoyé', ['erreur' => $e::class]);
+
+                    return $this->sendError("Impossible d'envoyer le code, veuillez réessayer", 503);
                 }
             }
             
@@ -512,54 +514,6 @@ class CustomerAPIController extends AppBaseController
                 'user' => $customer
             ], 'Client récupéré avec succès');
         }
-
-    }
-
-    public function sendSMS($client_phone, $message){
-
-
-        if(strpos($client_phone, '+') !== false){
-            $client_phone = str_replace("+", "", $client_phone);
-        }
-
-        if (substr( $client_phone, 0, 3 ) === "225") {
-
-            $sender_id = 'ADJEMIN';
-            $token = "YlSf8vDE8LcYGs1oLqxqRkGDRSyuzpiJGGR";
-            $msa = new MTNSMSApi($sender_id, $token);
-
-            /**
-             * Send a new Campaign
-             *
-             * @var array $recipients {Ex: ["225xxxxxxxx", "225xxxxxxxx"]}
-             * @var string $message
-             */
-            $recipients = [$client_phone];
-
-            $result = $msa->newCampaign($recipients, $message);
-
-            $result = (array)json_decode($result,true);
-
-            $smsCount = array_key_exists('smsCount', $result)?$result['smsCount'] : 0;
-
-
-            if($smsCount>=1){
-
-                return true;
-            }else{
-                return false;
-            }
-
-
-        }else{
-
-            $BulkSmsSender = new BulkSmsSender();
-            $result = $BulkSmsSender->sendMessage([$client_phone], $message) ;
-
-            return $result;
-        }
-
-
 
     }
 }

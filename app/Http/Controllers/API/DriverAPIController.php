@@ -31,11 +31,11 @@ use PHPOpenSourceSaver\JWTAuth\Exceptions\TokenExpiredException;
 use PHPOpenSourceSaver\JWTAuth\Exceptions\JWTException;
 use Illuminate\Support\Facades\Validator;
 use Carbon\Carbon;
-use MtnSmsCloud\MTNSMSApi;
 use App\Models\DriverOtp;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use App\Services\OrangeSMSService;
+use App\Models\SmsMessage;
+use App\Sms\SmsSender;
 use App\Models\Order;
 use App\Models\Rental;
 use App\Models\RentalPayout;
@@ -51,13 +51,13 @@ class DriverAPIController extends AppBaseController
 
     private EnginRepository $enginRepository;
 
-    private OrangeSMSService $orangeSMSService;
+    private SmsSender $smsSender;
 
-    public function __construct(DriverRepository $driverRepo, EnginRepository $enginRepo, OrangeSMSService $orangeSMSService)
+    public function __construct(DriverRepository $driverRepo, EnginRepository $enginRepo, SmsSender $smsSender)
     {
         $this->driverRepository = $driverRepo;
         $this->enginRepository = $enginRepo;
-        $this->orangeSMSService = $orangeSMSService;
+        $this->smsSender = $smsSender;
     }
 
     /**
@@ -648,10 +648,12 @@ class DriverAPIController extends AppBaseController
 
             if (!$isTestPhone) {
                 try {
-                    // Envoyer l'OTP par SMS
-                    $this->orangeSMSService->sendSMS("+" . $request->phone, "Votre code OTP est: {$otp}");
-                } catch (\Throwable $th) {
-                    Log::error("Failed to send OTP SMS: " . $th->getMessage());
+                    $this->smsSender->send('+'.$request->phone, "Votre code OTP est: {$otp}", SmsMessage::KIND_OTP);
+                } catch (\Throwable $e) {
+                    // Pas le message de l'erreur : il pourrait contenir le code
+                    Log::error('OTP non envoyé', ['erreur' => $e::class]);
+
+                    return $this->sendError("Impossible d'envoyer le code, veuillez réessayer", 503);
                 }
             }
             
@@ -729,54 +731,6 @@ class DriverAPIController extends AppBaseController
                 'user' => $customer
             ], 'Chauffeur récupéré avec succès');
         }
-
-    }
-
-    public function sendSMS($client_phone, $message){
-
-
-        if(strpos($client_phone, '+') !== false){
-            $client_phone = str_replace("+", "", $client_phone);
-        }
-
-        if (substr( $client_phone, 0, 3 ) === "225") {
-
-            $sender_id = 'ADJEMIN';
-            $token = "YlSf8vDE8LcYGs1oLqxqRkGDRSyuzpiJGGR";
-            $msa = new MTNSMSApi($sender_id, $token);
-
-            /**
-             * Send a new Campaign
-             *
-             * @var array $recipients {Ex: ["225xxxxxxxx", "225xxxxxxxx"]}
-             * @var string $message
-             */
-            $recipients = [$client_phone];
-
-            $result = $msa->newCampaign($recipients, $message);
-
-            $result = (array)json_decode($result,true);
-
-            $smsCount = array_key_exists('smsCount', $result)?$result['smsCount'] : 0;
-
-
-            if($smsCount>=1){
-
-                return true;
-            }else{
-                return false;
-            }
-
-
-        }else{
-
-            $BulkSmsSender = new BulkSmsSender();
-            $result = $BulkSmsSender->sendMessage([$client_phone], $message) ;
-
-            return $result;
-        }
-
-
 
     }
 

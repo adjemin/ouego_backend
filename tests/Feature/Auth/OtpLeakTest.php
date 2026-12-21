@@ -5,7 +5,8 @@ namespace Tests\Feature\Auth;
 use App\Models\CustomerOTP;
 use App\Models\Driver;
 use App\Models\DriverOtp;
-use App\Services\OrangeSMSService;
+use App\Models\SmsMessage;
+use App\Sms\SmsSender;
 use Tests\TestCase;
 
 /**
@@ -20,7 +21,7 @@ class OtpLeakTest extends TestCase
     {
         parent::setUp();
 
-        $this->mock(OrangeSMSService::class)->shouldReceive('sendSMS');
+        $this->mock(SmsSender::class)->shouldReceive('send')->andReturn(new SmsMessage());
     }
 
     /** @test */

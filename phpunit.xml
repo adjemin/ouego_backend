@@ -33,6 +33,15 @@
         <env name="DB_SCHEMA" value="public" force="true"/>
         <env name="SEARCH_PATH" value="public" force="true"/>
         <env name="DATABASE_URL" value="" force="true"/>
+        <!-- Aucun vrai SMS pendant les tests, même si le .env contient des identifiants -->
+        <env name="SMS_CLIENT_ID" value="" force="true"/>
+        <env name="SMS_SECRET" value="" force="true"/>
+        <env name="TWILIO_ACCOUNT_SID" value="" force="true"/>
+        <env name="TWILIO_API_KEY" value="" force="true"/>
+        <env name="TWILIO_API_SECRET" value="" force="true"/>
+        <env name="TWILIO_AUTH_TOKEN" value="" force="true"/>
+        <env name="TWILIO_FROM" value="" force="true"/>
+        <env name="DJOSEND_API_KEY" value="" force="true"/>
         <env name="MAIL_MAILER" value="array"/>
         <env name="PULSE_ENABLED" value="false"/>
         <env name="QUEUE_CONNECTION" value="sync"/>
