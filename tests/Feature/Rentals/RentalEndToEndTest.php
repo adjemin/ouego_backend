@@ -12,6 +12,7 @@ use App\Models\RentalPayout;
 use App\Models\Transaction;
 use App\Models\TypeEnginModel;
 use App\Payments\Data\GatewayPaymentStatus;
+use App\Rentals\SafetyChecklist;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
@@ -42,6 +43,7 @@ class RentalEndToEndTest extends TestCase
         $asDriver()->postJson('/api/v1/drivers/cars/create', [
             'type_engin_model_slug' => '6-roues', 'immatriculation' => '1234AB01', 'numero_carte_grise' => 'CG-1', 'brand' => 'Renault',
             'date_mise_en_production' => '2020', 'car_docs' => ['https://files.ouego.test/cg.pdf'],
+            'safety_checklist' => array_fill_keys(array_keys(SafetyChecklist::ITEMS), true),
         ])->assertOk();
         $car = Engin::where('driver_id', (string) $driver->id)->sole();
         $this->assertSame('6-roues', $car->type_engin_model_slug);

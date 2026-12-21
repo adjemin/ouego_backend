@@ -5,6 +5,7 @@ namespace Database\Factories;
 use App\Models\Engin;
 use App\Models\RentalListing;
 use App\Models\TypeEnginModel;
+use App\Rentals\SafetyChecklist;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
 /**
@@ -35,6 +36,7 @@ class RentalListingFactory extends Factory
                     'type_engin_model_slug' => '6-roues-8m3',
                     'date_mise_en_production' => '2020-01-01',
                     'car_docs' => ['https://files.ouego.test/carte-grise.pdf'],
+                    'safety_checklist' => array_fill_keys(array_keys(SafetyChecklist::ITEMS), true),
                 ])->id;
             },
             'day_price' => 50000,

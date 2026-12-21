@@ -73,6 +73,15 @@ class RentalListing extends Model
         'demoted_until' => 'datetime',
     ];
 
+    /**
+     * Suspendue depuis le dashboard, toujours avec un motif : seul Ouego la remet en ligne. Sans motif, c'est le
+     * chauffeur qui l'a masquée, et il la republie quand il veut.
+     */
+    public function isSuspendedByOuego(): bool
+    {
+        return $this->status === self::SUSPENDED && filled($this->rejection_reason);
+    }
+
     public function scopeNotArchived(Builder $query): void
     {
         $query->where('rental_listings.status', '<>', self::ARCHIVED);

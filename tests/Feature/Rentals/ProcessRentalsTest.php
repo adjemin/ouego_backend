@@ -273,6 +273,24 @@ class ProcessRentalsTest extends TestCase
     }
 
     /** @test */
+    public function a_suspension_by_ouego_is_notified_once_but_not_a_pause_by_the_driver()
+    {
+        $suspended = $this->listing([
+            'status' => RentalListing::SUSPENDED, 'reviewed_at' => now(), 'decision_notified_at' => null, 'rejection_reason' => 'Pneus usés',
+        ]);
+        $paused = $this->listing(['status' => RentalListing::SUSPENDED, 'reviewed_at' => now(), 'decision_notified_at' => null]);
+
+        $this->process();
+        $this->process();
+
+        $notification = DriverNotification::where('driver_id', $suspended->driver_id)->sole();
+        $this->assertSame('Annonce suspendue', $notification->title);
+        $this->assertStringContainsString('Pneus usés', $notification->subtitle);
+        $this->assertStringContainsString('support', $notification->subtitle);
+        $this->assertSame(0, DriverNotification::where('driver_id', $paused->driver_id)->count());
+    }
+
+    /** @test */
     public function an_admin_cancellation_is_refunded_and_notified_once()
     {
         // Écrit par le dashboard

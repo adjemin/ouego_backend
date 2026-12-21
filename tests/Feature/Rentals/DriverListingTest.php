@@ -483,6 +483,44 @@ class DriverListingTest extends TestCase
         }
     }
 
+    /** Écrite par le dashboard : suspendue avec un motif. */
+    private function suspendedByOuego(): RentalListing
+    {
+        return $this->own(['status' => RentalListing::SUSPENDED, 'rejection_reason' => 'Pneus usés', 'reviewed_at' => now(), 'decision_notified_at' => now()]);
+    }
+
+    /** @test */
+    public function a_listing_suspended_by_ouego_cannot_be_put_back_or_deleted_by_its_driver()
+    {
+        $listing = $this->suspendedByOuego();
+        $message = 'Annonce suspendue par Ouego. Contactez le support pour la remettre en ligne';
+
+        $this->api('GET', "/{$listing->id}")->assertOk()->assertJsonPath('data.rejection_reason', 'Pneus usés');
+        $this->api('PUT', "/{$listing->id}/resume")->assertStatus(400)->assertJsonPath('message', $message);
+        $this->api('DELETE', "/{$listing->id}")->assertStatus(400)->assertJsonPath('message', $message);
+        $this->api('PUT', "/{$listing->id}/submit")->assertStatus(400);
+
+        $this->assertSame(RentalListing::SUSPENDED, $listing->fresh()->status);
+    }
+
+    /**
+     * Corriger l'annonce ou le véhicule ne fait pas oublier la suspension : l'admin relit puis remet en ligne.
+     *
+     * @test
+     */
+    public function changes_do_not_lift_a_suspension_by_ouego()
+    {
+        $listing = $this->suspendedByOuego();
+
+        $this->api('PUT', "/{$listing->id}", ['day_price' => 55000])->assertOk()->assertJsonPath('data.status', 'SUSPENDED');
+        $listing->engin->update(['immatriculation' => '9999ZZ02']);
+        $listing->engin->update(['numero_carte_grise' => null]);
+
+        $listing->refresh();
+        $this->assertSame([RentalListing::SUSPENDED, 'Pneus usés', 55000, 4],
+            [$listing->status, $listing->rejection_reason, $listing->day_price, $listing->revision]);
+    }
+
     /** @test */
     public function a_listing_without_rental_is_deleted_and_the_vehicle_can_be_listed_again()
     {

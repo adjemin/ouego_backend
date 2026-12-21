@@ -37,7 +37,8 @@ class Engin extends Model
         'date_mise_en_production',
         'date_edition',
         'nom_proprietaire',
-        'car_docs'
+        'car_docs',
+        'safety_checklist',
     ];
 
     protected $casts = [
@@ -62,7 +63,8 @@ class Engin extends Model
         'date_mise_en_production' => 'date',
         'date_edition' => 'date',
         'nom_proprietaire' => 'string',
-        'car_docs'=> 'array'
+        'car_docs'=> 'array',
+        'safety_checklist' => 'array',
     ];
 
     public static array $rules = [

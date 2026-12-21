@@ -30,7 +30,12 @@ class RentalFulfilment
                 throw new RentalRefused('Le délai pour déclarer la livraison est dépassé');
             }
 
-            $rental->fill(['status' => Rental::ONGOING, 'delivered_at' => now()])->save();
+            $rental->fill([
+                'status' => Rental::ONGOING,
+                'delivered_at' => now(),
+                // Ce que le client voit pendant son inspection : une correction ultérieure ne la change plus
+                'safety_checklist' => $rental->engin?->safety_checklist,
+            ])->save();
             $this->addPhotos($rental, RentalPhoto::DELIVERY, $photoUrls);
             $rental->recordHistory(Rental::ONGOING, 'driver', $rental->driver_id);
         });

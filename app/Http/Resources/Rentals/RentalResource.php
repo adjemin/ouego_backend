@@ -4,6 +4,7 @@ namespace App\Http\Resources\Rentals;
 
 use App\Models\Rental;
 use App\Models\RentalPeriod;
+use App\Rentals\SafetyChecklist;
 use App\Rentals\WorkDay;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -99,6 +100,8 @@ abstract class RentalResource extends JsonResource
                 'amount' => $e->amount,
                 'respond_by' => $e->respond_by,
             ])->all(),
+            // Déclarée par le chauffeur : à jour jusqu'à la livraison, figée ensuite
+            'safety_checklist' => SafetyChecklist::describe($this->delivered_at ? $this->safety_checklist : $this->engin?->safety_checklist),
             'photos' => $this->photos->map->only(['kind', 'url'])->values()->all(),
             'created_at' => $this->created_at,
         ];

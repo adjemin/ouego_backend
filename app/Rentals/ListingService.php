@@ -27,6 +27,8 @@ class ListingService
 
     private const REQUIRED_CONDITIONS = ['fuel', 'usage_zone'];
 
+    private const SUSPENDED_BY_OUEGO = 'Annonce suspendue par Ouego. Contactez le support pour la remettre en ligne';
+
     private const MIN_PHOTOS = 4;
 
     private const TIPPER = 'camion-benne';
@@ -41,7 +43,7 @@ class ListingService
 
         try {
             return DB::transaction(function () use ($driver, $car, $data) {
-                $listing = new RentalListing(Arr::except($data, ['photos', 'engin_id']));
+                $listing = new RentalListing(Arr::except($data, ['photos', 'engin_id', 'safety_checklist']));
                 $listing->engin_id = $car->id;
                 $listing->driver_id = $driver->id;
                 // Supprimer puis recréer l'annonce n'efface pas un recul dans la recherche
@@ -49,6 +51,7 @@ class ListingService
                 $this->checkDurations($listing);
                 $listing->save();
                 $this->replacePhotos($listing, $data['photos'] ?? []);
+                $this->saveChecklist($car, $data);
 
                 return $listing->fresh();
             });
@@ -67,7 +70,8 @@ class ListingService
         return DB::transaction(function () use ($listing, $data) {
             $listing = RentalListing::whereKey($listing->id)->lockForUpdate()->firstOrFail();
             $document = $listing->conditions['document_url'] ?? null;
-            $listing->fill(Arr::except($data, ['photos', 'engin_id']));
+            $listing->fill(Arr::except($data, ['photos', 'engin_id', 'safety_checklist']));
+            $this->saveChecklist($listing->engin()->first(), $data);
             if ($listing->video_url === null) {
                 $listing->video_duration_seconds = null;
             }
@@ -87,7 +91,8 @@ class ListingService
 
             if (in_array($listing->status, self::SUBMITTED, true)) {
                 $this->assertComplete($listing);
-                if ($needsReview) {
+                // Suspendue par Ouego : elle le reste, l'admin relit l'annonce avant de la remettre en ligne
+                if ($needsReview && ! $listing->isSuspendedByOuego()) {
                     $this->sendToReview($listing);
                 }
             }
@@ -120,7 +125,10 @@ class ListingService
     public function resume(RentalListing $listing): RentalListing
     {
         return $this->transition($listing, [RentalListing::SUSPENDED], 'Cette annonce n\'est pas suspendue',
-            fn (RentalListing $listing) => $listing->update(['status' => RentalListing::PUBLISHED]));
+            function (RentalListing $listing) {
+                $this->assertNotSuspendedByOuego($listing);
+                $listing->update(['status' => RentalListing::PUBLISHED]);
+            });
     }
 
     /** Supprime l'annonce, ou l'archive si des réservations passées s'y rattachent. */
@@ -130,6 +138,8 @@ class ListingService
             // Même verrou que la réservation : l'une passe entièrement avant l'autre
             Driver::whereKey($listing->driver_id)->lockForUpdate()->first();
             $listing = RentalListing::whereKey($listing->id)->lockForUpdate()->firstOrFail();
+            // Supprimer puis recréer l'annonce ferait oublier la suspension
+            $this->assertNotSuspendedByOuego($listing);
 
             if ($listing->rentals()->whereIn('status', Rental::IN_PROGRESS)->exists()) {
                 throw new RentalRefused("Ce véhicule a une réservation en cours ou à venir : vous pourrez supprimer l'annonce une fois la location terminée");
@@ -170,6 +180,7 @@ class ListingService
     /**
      * Papiers, type ou année du véhicule modifiés : Ouego doit relire l'annonce déjà soumise. Si un élément obligatoire
      * a été effacé, elle redevient un brouillon : le chauffeur la complète avant de la soumettre à nouveau.
+     * Suspendue par Ouego, elle le reste.
      */
     public function vehicleChanged(Engin $car): void
     {
@@ -177,9 +188,11 @@ class ListingService
             $listing = RentalListing::where('engin_id', $car->id)->whereIn('status', self::SUBMITTED)->lockForUpdate()->first();
             if ($listing) {
                 $listing->revision++;
-                $this->missing($listing)
-                    ? $listing->fill(['status' => RentalListing::DRAFT])->save()
-                    : $this->sendToReview($listing);
+                match (true) {
+                    $listing->isSuspendedByOuego() => $listing->save(),
+                    $this->missing($listing) !== [] => $listing->fill(['status' => RentalListing::DRAFT])->save(),
+                    default => $this->sendToReview($listing),
+                };
             }
         });
     }
@@ -203,6 +216,8 @@ class ListingService
             'photos.back' => $positions->contains('back'),
             'photos.side' => $positions->contains('side'),
             'photos.interior' => $positions->contains('interior') || $positions->contains('bucket'),
+            // Les annonces déjà envoyées avant son ajout restent modifiables et en ligne sans elle
+            'safety_checklist' => in_array($listing->status, self::SUBMITTED, true) || $car?->safety_checklist !== null,
         ] + $this->vehicleChecks($car);
         foreach (self::REQUIRED_CONDITIONS as $field) {
             $checks["conditions.{$field}"] = ! empty($conditions[$field]);
@@ -265,6 +280,13 @@ class ListingService
         }
     }
 
+    private function assertNotSuspendedByOuego(RentalListing $listing): void
+    {
+        if ($listing->isSuspendedByOuego()) {
+            throw new RentalRefused(self::SUSPENDED_BY_OUEGO);
+        }
+    }
+
     private function sendToReview(RentalListing $listing): void
     {
         $listing->fill([
@@ -289,6 +311,14 @@ class ListingService
 
             return $listing->fresh();
         });
+    }
+
+    /** La checklist appartient au véhicule, mais le chauffeur peut aussi la remplir depuis son annonce. Sans nouvelle validation. */
+    private function saveChecklist(?Engin $car, array $data): void
+    {
+        if (isset($data['safety_checklist'])) {
+            $car?->update(['safety_checklist' => SafetyChecklist::normalize($data['safety_checklist'])]);
+        }
     }
 
     private function checkDurations(RentalListing $listing): void

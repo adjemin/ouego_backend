@@ -23,6 +23,8 @@ class DriverListingResource extends JsonResource
                 'immatriculation' => $this->engin?->immatriculation,
                 'year' => $this->engin?->date_mise_en_production?->year,
             ],
+            // Même forme qu'à l'envoi, pour préremplir le formulaire
+            'safety_checklist' => $this->engin?->safety_checklist,
             'day_price' => $this->day_price,
             'night_price' => $this->night_price,
             'min_days' => $this->min_days,

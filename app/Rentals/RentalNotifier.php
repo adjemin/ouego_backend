@@ -123,9 +123,11 @@ class RentalNotifier
     /** Décision prise dans le dashboard. */
     public function listingReviewed(RentalListing $listing): void
     {
-        [$title, $subtitle] = $listing->status === RentalListing::PUBLISHED
-            ? ['Annonce publiée', 'Votre véhicule est maintenant visible par les clients']
-            : ['Annonce refusée', "Motif : {$listing->rejection_reason}. Corrigez l'annonce puis envoyez-la à nouveau"];
+        [$title, $subtitle] = match ($listing->status) {
+            RentalListing::PUBLISHED => ['Annonce publiée', 'Votre véhicule est maintenant visible par les clients'],
+            RentalListing::SUSPENDED => ['Annonce suspendue', "Motif : {$listing->rejection_reason}. Contactez le support pour la remettre en ligne"],
+            default => ['Annonce refusée', "Motif : {$listing->rejection_reason}. Corrigez l'annonce puis envoyez-la à nouveau"],
+        };
 
         DriverNotifier::notify($listing->driver_id, $title, $subtitle, $listing->getTable(), $listing->id);
     }

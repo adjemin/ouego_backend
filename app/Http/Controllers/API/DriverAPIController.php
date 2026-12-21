@@ -8,6 +8,7 @@ use App\Models\Driver;
 use App\Models\Engin;
 use App\Models\TypeEnginModel;
 use App\Models\EnginPicture;
+use App\Rentals\SafetyChecklist;
 use App\Models\Invoice;
 use App\Models\Transaction;
 use App\Models\Payment;
@@ -456,6 +457,7 @@ class DriverAPIController extends AppBaseController
             "date_mise_en_production" => $input['date_mise_en_production'] ?? null,
             "type_engin_model_slug" => $typeEnginModel?->slug,
             "type_engin" => $typeEnginModel?->type_engin_slug,
+            "safety_checklist" => $input['safety_checklist'] ?? null,
         ]);
 
         $pictures = $request->input("pictures");
@@ -541,7 +543,7 @@ class DriverAPIController extends AppBaseController
 
     /**
      * Vérifie l'immatriculation (unique, y compris parmi les camions supprimés) et la date de mise en circulation.
-     * Une année seule (« 2020 ») devient le 1er janvier. Renvoie le message d'erreur, ou null si tout est valide.
+     * Une année seule (« 2020 ») devient le 1er janvier. Vérifie aussi la checklist de sécurité, si elle est envoyée. Renvoie le message d'erreur, ou null si tout est valide.
      */
     private function prepareRegistration(array &$input, ?int $exceptId = null): ?string
     {
@@ -558,6 +560,13 @@ class DriverAPIController extends AppBaseController
                 return 'Date de mise en circulation invalide';
             }
             $input['date_mise_en_production'] = $date;
+        }
+
+        if ($error = SafetyChecklist::error($input)) {
+            return $error;
+        }
+        if (isset($input['safety_checklist'])) {
+            $input['safety_checklist'] = SafetyChecklist::normalize($input['safety_checklist']);
         }
 
         return null;

@@ -1,10 +1,12 @@
 # Collection Postman de l'API OUEGO
 
-> **Version 2.2 — 21 décembre 2026**
+> **Version 3.1 — 21 décembre 2026**
 
 | Version | Date | Ce qui change dans la collection |
 |---|---|---|
-| **2.2** | 21/12/2026 | Location : sans `night_price`, un véhicule ne se loue que de jour ; filtre et tri par prix selon le `shift` (descriptions) |
+| **3.1** | 21/12/2026 | Location : une annonce suspendue par Ouego ne peut être ni republiée ni supprimée par le chauffeur (descriptions) |
+| 3.0 | 21/12/2026 | Location : `safety_checklist` sur le véhicule et l'annonce, obligatoire pour envoyer une annonce ; visible sur la fiche et la réservation (descriptions) |
+| 2.2 | 21/12/2026 | Location : sans `night_price`, un véhicule ne se loue que de jour ; filtre et tri par prix selon le `shift` (descriptions) |
 | 2.1 | 16/12/2026 | Nouvelle route `DELETE drivers/rental-listings/{id}` : supprimer une annonce |
 | 2.0 | 16/12/2026 | Location : `start_time` dans la réservation ; vidéo, PDF et zone de mise à disposition dans l'annonce |
 | 1.3 | 16/12/2026 | Location : `cancellation_policy` retiré de l'annonce du chauffeur |
@@ -12,7 +14,7 @@
 | 1.1 | 10/12/2026 | 8 nouvelles routes pour les locations longues |
 | 1.0 | 09/12/2026 | Première version |
 
-La version figure dans le nom de la collection importée dans Postman (« OUEGO API — v2.2 (21/12/2026) »). Une collection
+La version figure dans le nom de la collection importée dans Postman (« OUEGO API — v3.1 (21/12/2026) »). Une collection
 nommée seulement « OUEGO API » est plus ancienne ou n'a pas de numéro : la remplacer. `OUEGO.postman_environment.json`
 n'a pas changé depuis la 1.0 : inutile de le réimporter.
 
