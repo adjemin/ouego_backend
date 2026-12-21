@@ -50,7 +50,8 @@ class RentalListingAPIController extends AppBaseController
         return $this->sendResponse((new ListingDetailResource(
             $listing,
             RentalOffer::for($listing, $request->start(), $request->end(), $request->input('shift'), $latitude, $longitude),
-            $listing->acceptsDuration(RentalPricing::days($request->start(), $request->end()))
+            $listing->acceptsShift($request->input('shift'))
+                && $listing->acceptsDuration(RentalPricing::days($request->start(), $request->end()))
                 && RentalListing::whereKey($listing->id)->withinReach($latitude, $longitude)->exists()
                 && $availability->isFree($listing, $request->start(), $request->end()),
             $availability->unavailableDays($listing, $request->filled('month')

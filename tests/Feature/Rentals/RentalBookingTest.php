@@ -143,6 +143,21 @@ class RentalBookingTest extends TestCase
         $this->assertSame($start, Rental::find($id)->start_time);
     }
 
+    /**
+     * @test
+     * @testWith ["night", "20:00", 174000]
+     *           ["double", "06:00", 324000]
+     */
+    public function a_vehicle_without_a_night_price_cannot_be_booked_at_night(string $shift, string $start, int $total)
+    {
+        $this->fakeGoogle(12);
+
+        $this->book($this->listing, $this->customer, ['shift' => $shift, 'start_time' => $start, 'expected_total' => $total])
+            ->assertStatus(400)
+            ->assertJsonPath('message', 'Ce véhicule ne se loue que de jour');
+        $this->assertSame(0, Rental::count());
+    }
+
     /** @test */
     public function the_contract_pdf_is_frozen_with_the_accepted_conditions()
     {

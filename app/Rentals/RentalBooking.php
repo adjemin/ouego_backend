@@ -62,7 +62,7 @@ class RentalBooking
         if ($start->copy()->setTimeFromTimeString($data['start_time'])->isPast()) {
             throw new RentalRefused("Cette heure d'ouverture est déjà passée : choisissez une heure plus tard ou un autre jour", 422);
         }
-        $this->assertBookable($customer, $listing, RentalPricing::days($start, $end), $latitude, $longitude);
+        $this->assertBookable($customer, $listing, $data['shift'], RentalPricing::days($start, $end), $latitude, $longitude);
 
         // Google est appelé avant la transaction : aucun verrou n'attend le réseau
         $offer = RentalOffer::for($listing, $start, $end, $data['shift'], $latitude, $longitude);
@@ -202,10 +202,13 @@ class RentalBooking
         return $rental;
     }
 
-    private function assertBookable(Customer $customer, RentalListing $listing, int $days, float $latitude, float $longitude): void
+    private function assertBookable(Customer $customer, RentalListing $listing, string $shift, int $days, float $latitude, float $longitude): void
     {
         if ($this->samePhone($customer->phone, $listing->driver?->phone)) {
             throw new RentalRefused('Vous ne pouvez pas réserver votre propre véhicule');
+        }
+        if (! $listing->acceptsShift($shift)) {
+            throw new RentalRefused('Ce véhicule ne se loue que de jour');
         }
         if (! $listing->acceptsDuration($days)) {
             throw new RentalRefused("Cette durée n'est pas acceptée par le chauffeur");

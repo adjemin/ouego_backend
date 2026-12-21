@@ -129,7 +129,9 @@ location, prérempli avec `day_location_price`, et les notifie. Elle peut être 
 
 `total = jours (bornes incluses) × prix du créneau + 2 × distance par la route × prix au km du modèle`
 
-- Jour : prix jour. Nuit : prix nuit, sinon prix jour. Jour + nuit : la somme, ou 2 × le prix jour sans prix de nuit.
+- Jour : prix jour. Nuit : prix nuit. Jour + nuit : la somme.
+- **[Modifié le 21/12/2026]** Sans prix de nuit, le véhicule ne se loue que de jour : absent de la recherche et refusé à
+  la réservation pour la nuit. Filtre et tri par prix portent sur le prix du créneau choisi.
 - **[Proposé]** Prix au km : `transport_km_price_with_vehicule` si le modèle doit être transporté
   (`transport_required_vehicule`), sinon `transport_km_price`.
 - **[Proposé]** Distance arrondie à 0,1 km ; livraison arrondie au franc supérieur.

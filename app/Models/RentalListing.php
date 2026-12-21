@@ -110,6 +110,18 @@ class RentalListing extends Model
         return $days >= $this->min_days && ($this->max_days === null || $days <= $this->max_days);
     }
 
+    /** Un prix de nuit renseigné vaut accord pour louer la nuit ; sans lui, le véhicule ne se loue que de jour. */
+    public function acceptsShift(string $shift): bool
+    {
+        return $shift === Rental::SHIFT_DAY || $this->night_price !== null;
+    }
+
+    /** Même règle que acceptsShift(), en SQL. */
+    public function scopeAcceptingShift(Builder $query, string $shift): void
+    {
+        $query->when($shift !== Rental::SHIFT_DAY, fn ($q) => $q->whereNotNull('rental_listings.night_price'));
+    }
+
     public function engin(): BelongsTo
     {
         return $this->belongsTo(Engin::class);
