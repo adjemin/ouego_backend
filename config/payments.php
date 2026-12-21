@@ -36,5 +36,12 @@ return [
                 'orange' => env('JEKO_CONTACT_METHOD_ORANGE', 'orange_money'),
             ],
         ],
+
+        // Opérateur simulé pour les environnements de test. Ignoré quand APP_ENV=production.
+        'simulation' => [
+            'class' => App\Payments\Gateways\SimulationGateway::class,
+            'enabled' => env('PAYMENT_SIMULATION_ENABLED', false),
+            'max_amount' => 2000000,
+        ],
     ],
 ];

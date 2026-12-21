@@ -53,6 +53,17 @@ class SettingsSeeder extends Seeder
             ['name' => 'LOCATION_COMMISSION_OUEGO', 'value' => '5000'],
             ['name' => 'LOCATION_COMMISSION_OUEGO_MIN', 'value' => '5000'],
 
+            // Location avec chauffeur (annonces) : 0 = parcours fermé aux clients
+            ['name' => 'RENTAL_MARKETPLACE_ENABLED', 'value' => '0'],
+            // Retenue quand le client annule tard : 1 = active, 0 = annulation toujours gratuite avant la livraison
+            ['name' => 'RENTAL_CANCELLATION_FEES_ENABLED', 'value' => '1'],
+            // Pénalité (XOF) d'un chauffeur qui annule une réservation confirmée
+            ['name' => 'RENTAL_DRIVER_CANCEL_PENALTY', 'value' => '5000'],
+            // En dessous de cette distance (km, à vol d'oiseau), le chantier est dans la ville du chauffeur
+            ['name' => 'RENTAL_SAME_CITY_RADIUS_KM', 'value' => '30'],
+            // Nourriture et logement du chauffeur hors de sa ville : montant indicatif par jour (vide : non affiché)
+            ['name' => 'RENTAL_DRIVER_EXPENSES_PER_DAY', 'value' => ''],
+
             // Tarification
             ['name' => 'PRIX_CARBURANT', 'value' => '650'],
             ['name' => 'CONSO_LITRE', 'value' => '0.15'],

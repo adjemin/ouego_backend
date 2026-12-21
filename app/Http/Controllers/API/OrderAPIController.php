@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\API;
 
 use App\Http\Requests\API\CreateOrderAPIRequest;
+use App\Rentals\RentalMarketplace;
 use App\Models\Order;
 use App\Models\OrderInvitation;
 use App\Models\OrderItem;
@@ -148,6 +149,10 @@ class OrderAPIController extends AppBaseController
             }
         }
 
+        if (RentalMarketplace::isEnabled() && $this->hasRental($items)) {
+            return $this->sendError("Mettez à jour l'application pour louer un véhicule", 400);
+        }
+
         DB::beginTransaction();
 
         try {
@@ -156,6 +161,18 @@ class OrderAPIController extends AppBaseController
             DB::rollBack();
             throw $e;
         }
+    }
+
+    /** Parcours des annonces ouvert : toute location passe par POST rentals, quelle que soit sa durée. */
+    private function hasRental(array $items): bool
+    {
+        foreach ($items as $item) {
+            if ((((array) $item)['service_slug'] ?? null) === Service::LOCATION) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

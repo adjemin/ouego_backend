@@ -30,6 +30,7 @@ class Transaction extends Model
         'amount',
         'is_in',
         'order_id',
+        'rental_id',
         'status'
     ];
 
@@ -41,6 +42,7 @@ class Transaction extends Model
         'amount' => 'double',
         'is_in' => 'boolean',
         'order_id' => 'integer',
+        'rental_id' => 'integer',
         'status' => 'string'
     ];
 

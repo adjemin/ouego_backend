@@ -18,6 +18,7 @@ use App\Models\Transaction;
 use App\Payments\Data\GatewayPaymentStatus;
 use App\Payments\Exceptions\GatewayException;
 use App\Payments\Exceptions\PaymentRefused;
+use App\Rentals\RentalBooking;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
@@ -141,6 +142,14 @@ class PaymentService
         return $payment->fresh();
     }
 
+    /** Montant réellement demandé au client pour une somme due : le montant fixe en mode test, sinon la somme elle-même. */
+    public function chargedAmount(int $amount): int
+    {
+        $testAmount = (int) config('payments.test_amount');
+
+        return $testAmount > 0 && ! app()->environment('production') ? $testAmount : $amount;
+    }
+
     /**
      * Mode test (PAYMENT_TEST_AMOUNT) : remplace le montant par un petit montant fixe pour tester avec de
      * vrais paiements sans payer le total. Jamais en production, même si la variable y est définie.
@@ -164,7 +173,7 @@ class PaymentService
             'test_amount' => $testAmount,
         ]);
 
-        return $testAmount;
+        return $this->chargedAmount($amount);
     }
 
     /**
@@ -360,6 +369,14 @@ class PaymentService
 
         if ($invoice->order_source === 'transactions') {
             $this->creditDeposit($invoice);
+
+            return;
+        }
+
+        if ($invoice->order_source === 'rentals') {
+            if ($next = app(RentalBooking::class)->onPaid($invoice, $payment)) {
+                $this->afterCommit[] = $next;
+            }
 
             return;
         }
@@ -633,8 +650,12 @@ class PaymentService
             'customer_id' => $payment->user_id,
             'title' => 'Remboursement effectué',
             'subtitle' => $subtitle,
-            'data_id' => $refund->order_id ?? $refund->id,
-            'type' => $refund->order_id ? 'orders' : $refund->getTable(),
+            'data_id' => $invoice?->rental_id ?? $refund->order_id ?? $refund->id,
+            'type' => match (true) {
+                (bool) $invoice?->rental_id => 'rentals',
+                (bool) $refund->order_id => 'orders',
+                default => $refund->getTable(),
+            },
             'is_read' => false,
             'is_received' => false,
             'meta_data' => null,
@@ -686,6 +707,6 @@ class PaymentService
             return;
         }
 
-        PaymentStatusUpdated::dispatch($payment, 'customers', $invoice->order_id);
+        PaymentStatusUpdated::dispatch($payment, 'customers', $invoice->order_id, $invoice->rental_id);
     }
 }

@@ -182,6 +182,60 @@ Route::prefix('v1/')->group(function () {
     Route::put('customer-profiles/{id}/update', [App\Http\Controllers\API\CustomerProfileAPIController::class, 'update']);
     Route::delete('customer-profiles/{id}/delete', [App\Http\Controllers\API\CustomerProfileAPIController::class, 'destroy']);
 
+    // Location avec chauffeur : annonces du chauffeur
+    Route::prefix('drivers/rental-listings')->middleware("auth.driver:api-drivers")
+        ->controller(App\Http\Controllers\API\DriverRentalListingAPIController::class)->group(function () {
+            Route::get('/', 'index');
+            Route::get('check-vehicle/{enginId}', 'checkVehicle');
+            Route::post('/', 'store');
+            Route::get('{id}', 'show');
+            Route::put('{id}', 'update');
+            Route::delete('{id}', 'destroy');
+            Route::put('{id}/submit', 'submit');
+            Route::put('{id}/suspend', 'suspend');
+            Route::put('{id}/resume', 'resume');
+            Route::get('{id}/unavailabilities', 'unavailabilities');
+            Route::post('{id}/unavailabilities', 'block');
+            Route::delete('{id}/unavailabilities/{unavailabilityId}', 'unblock');
+        });
+
+    // Location avec chauffeur : recherche et fiche, côté client
+    Route::prefix('rental-listings')->middleware("auth.customer:api-customers")
+        ->controller(App\Http\Controllers\API\RentalListingAPIController::class)->group(function () {
+            Route::get('search', 'search');
+            Route::get('{id}', 'show');
+        });
+
+    // Location avec chauffeur : réservations, côté client puis côté chauffeur
+    Route::prefix('rentals')->middleware("auth.customer:api-customers")
+        ->controller(App\Http\Controllers\API\RentalAPIController::class)->group(function () {
+            Route::get('/', 'index');
+            Route::post('/', 'store');
+            Route::get('{id}', 'show');
+            Route::put('{id}/pay', 'pay');
+            Route::put('{id}/periods/{sequence}/pay', 'payPeriod');
+            Route::put('{id}/cancel', 'cancel');
+            Route::put('{id}/confirm-reception', 'confirmReception');
+            Route::put('{id}/stop', 'stop');
+            Route::post('{id}/extensions', 'extend');
+            Route::put('{id}/extensions/{extensionId}/cancel', 'cancelExtension');
+        });
+    Route::prefix('drivers/rentals')->middleware("auth.driver:api-drivers")
+        ->controller(App\Http\Controllers\API\DriverRentalAPIController::class)->group(function () {
+            Route::get('/', 'index');
+            Route::get('{id}', 'show');
+            Route::put('{id}/accept', 'accept');
+            Route::put('{id}/refuse', 'refuse');
+            Route::put('{id}/cancel', 'cancel');
+            Route::put('{id}/deliver', 'deliver');
+            Route::put('{id}/return', 'returnVehicle');
+            Route::put('{id}/ready', 'ready');
+            Route::put('{id}/stop-request', 'requestStop');
+            Route::put('{id}/stop-request/cancel', 'withdrawStop');
+            Route::put('{id}/extensions/{extensionId}/accept', 'acceptExtension');
+            Route::put('{id}/extensions/{extensionId}/refuse', 'refuseExtension');
+        });
+
     Route::resource('drivers/transactions', App\Http\Controllers\API\TransactionAPIController::class)
      ->except(['create', 'edit'])->middleware("auth.driver:api-drivers");
 

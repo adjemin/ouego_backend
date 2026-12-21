@@ -8,6 +8,7 @@ use App\Models\Driver;
 use App\Models\Engin;
 use App\Models\TypeEnginModel;
 use App\Models\EnginPicture;
+use App\Rentals\SafetyChecklist;
 use App\Models\Invoice;
 use App\Models\Transaction;
 use App\Models\Payment;
@@ -36,6 +37,8 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use App\Services\OrangeSMSService;
 use App\Models\Order;
+use App\Models\Rental;
+use App\Models\RentalPayout;
 use App\Models\DriverDevice;
 
 
@@ -345,6 +348,14 @@ class DriverAPIController extends AppBaseController
             return $this->sendError('Vous avez une commande en cours, vous ne pouvez pas supprimer votre compte', 400);
         }
 
+        if (Rental::where('driver_id', $driver->id)->whereIn('status', Rental::IN_PROGRESS)->exists()) {
+            return $this->sendError('Vous avez une location en cours, vous ne pouvez pas supprimer votre compte', 400);
+        }
+
+        if (RentalPayout::where('driver_id', $driver->id)->whereIn('status', [RentalPayout::PENDING, RentalPayout::HELD])->exists()) {
+            return $this->sendError('Vous avez un versement en attente, vous ne pouvez pas supprimer votre compte', 400);
+        }
+
         if ((float) $driver->current_balance != 0) {
             return $this->sendError('Votre solde doit être à zéro pour supprimer votre compte, veuillez contacter le support', 400);
         }
@@ -433,11 +444,20 @@ class DriverAPIController extends AppBaseController
             }
         }
 
+        if ($error = $this->prepareRegistration($input)) {
+            return $this->sendError($error, 400);
+        }
+
         $car = Engin::create([
             "car_docs" => $request->input("car_docs"),
             "driver_id" => $driver->id,
+            "immatriculation" => $input['immatriculation'] ?? null,
+            "numero_carte_grise" => $input['numero_carte_grise'] ?? null,
+            "brand" => $input['brand'] ?? null,
+            "date_mise_en_production" => $input['date_mise_en_production'] ?? null,
             "type_engin_model_slug" => $typeEnginModel?->slug,
             "type_engin" => $typeEnginModel?->type_engin_slug,
+            "safety_checklist" => $input['safety_checklist'] ?? null,
         ]);
 
         $pictures = $request->input("pictures");
@@ -504,6 +524,10 @@ class DriverAPIController extends AppBaseController
             }
         }
 
+        if ($error = $this->prepareRegistration($input, $engin->id)) {
+            return $this->sendError($error, 400);
+        }
+
         $engin->fill($input)->save();
 
         $token = JWTAuth::fromUser($driver);
@@ -515,6 +539,37 @@ class DriverAPIController extends AppBaseController
             'server_time'=> now(),
             'user' => $driver
         ], 'Chauffeur récupéré avec succès');
+    }
+
+    /**
+     * Vérifie l'immatriculation (unique, y compris parmi les camions supprimés) et la date de mise en circulation.
+     * Une année seule (« 2020 ») devient le 1er janvier. Vérifie aussi la checklist de sécurité, si elle est envoyée. Renvoie le message d'erreur, ou null si tout est valide.
+     */
+    private function prepareRegistration(array &$input, ?int $exceptId = null): ?string
+    {
+        if (!empty($input['immatriculation'])
+            && Engin::withTrashed()->where('immatriculation', $input['immatriculation'])
+                ->when($exceptId, fn ($q) => $q->whereKeyNot($exceptId))->exists()) {
+            return 'Cette immatriculation est déjà enregistrée';
+        }
+
+        if (!empty($input['date_mise_en_production'])) {
+            $date = (string) $input['date_mise_en_production'];
+            $date = preg_match('/^\d{4}$/', $date) ? "{$date}-01-01" : $date;
+            if (Validator::make(['date' => $date], ['date' => 'date|after:1950-01-01|before_or_equal:today'])->fails()) {
+                return 'Date de mise en circulation invalide';
+            }
+            $input['date_mise_en_production'] = $date;
+        }
+
+        if ($error = SafetyChecklist::error($input)) {
+            return $error;
+        }
+        if (isset($input['safety_checklist'])) {
+            $input['safety_checklist'] = SafetyChecklist::normalize($input['safety_checklist']);
+        }
+
+        return null;
     }
 
     public function updateAvailability($id, Request $request){

@@ -105,12 +105,12 @@ class DriverSelectionRulesTest extends TestCase
     }
 
     /**
-     * La recherche compare updated_at à NOW() côté base, qui ignore l'horloge figée de Laravel.
+     * Présence des chauffeurs à l'heure figée du test : la recherche compare updated_at à l'horloge de Laravel.
      */
     private function refreshPresence(): void
     {
-        DB::table('drivers')->where('name', '!=', 'hors ligne')->update(['updated_at' => DB::raw('NOW()')]);
-        DB::table('drivers')->where('name', 'hors ligne')->update(['updated_at' => DB::raw("NOW() - INTERVAL '2 hours'")]);
+        DB::table('drivers')->where('name', '!=', 'hors ligne')->update(['updated_at' => now()]);
+        DB::table('drivers')->where('name', 'hors ligne')->update(['updated_at' => now()->subHours(2)]);
     }
 
     private function createWorld(): void

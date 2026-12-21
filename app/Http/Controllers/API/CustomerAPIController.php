@@ -19,6 +19,7 @@ use Carbon\Carbon;
 use MtnSmsCloud\MTNSMSApi;
 use App\Models\CustomerDevice;
 use App\Models\Order;
+use App\Models\Rental;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
@@ -340,6 +341,10 @@ class CustomerAPIController extends AppBaseController
 
         if (Order::where('customer_id', $customer->id)->inProgress()->exists()) {
             return $this->sendError('Vous avez une commande en cours, vous ne pouvez pas supprimer votre compte', 400);
+        }
+
+        if (Rental::where('customer_id', $customer->id)->whereIn('status', Rental::IN_PROGRESS)->exists()) {
+            return $this->sendError('Vous avez une location en cours, vous ne pouvez pas supprimer votre compte', 400);
         }
 
         DB::transaction(function () use ($customer) {

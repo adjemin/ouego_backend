@@ -71,6 +71,7 @@
                 "poids_vide": null,
                 "ptac_tonne": null,
                 "puissance_fiscale": null,
+                "safety_checklist": null,
                 "serie": null,
                 "type_engin": null,
                 "type_engin_model_slug": null,

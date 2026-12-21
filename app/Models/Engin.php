@@ -37,7 +37,8 @@ class Engin extends Model
         'date_mise_en_production',
         'date_edition',
         'nom_proprietaire',
-        'car_docs'
+        'car_docs',
+        'safety_checklist',
     ];
 
     protected $casts = [
@@ -62,12 +63,27 @@ class Engin extends Model
         'date_mise_en_production' => 'date',
         'date_edition' => 'date',
         'nom_proprietaire' => 'string',
-        'car_docs'=> 'array'
+        'car_docs'=> 'array',
+        'safety_checklist' => 'array',
     ];
 
     public static array $rules = [
 
     ];
+
+    /** Vérifiés par Ouego avant de publier une annonce de location : les modifier la renvoie en validation. */
+    private const REVIEWED_FOR_RENTAL = [
+        'type_engin', 'type_engin_model_slug', 'immatriculation', 'numero_carte_grise', 'date_mise_en_production', 'car_docs',
+    ];
+
+    protected static function booted(): void
+    {
+        static::updated(function (Engin $engin) {
+            if ($engin->wasChanged(self::REVIEWED_FOR_RENTAL)) {
+                app(\App\Rentals\ListingService::class)->vehicleChanged($engin);
+            }
+        });
+    }
 
     public function serializedRelations(): array
     {

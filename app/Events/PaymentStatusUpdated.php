@@ -11,7 +11,7 @@ use Illuminate\Foundation\Events\Dispatchable;
 
 /**
  * Diffusé quand un paiement atteint un état final, pour que l'app réagisse sans interroger l'API :
- *  - private-customers.{id} pour un paiement de commande ;
+ *  - private-customers.{id} pour un paiement de commande ou de location ;
  *  - private-drivers.{id} pour une recharge de portefeuille chauffeur.
  */
 class PaymentStatusUpdated implements ShouldBroadcast, ShouldDispatchAfterCommit
@@ -23,7 +23,7 @@ class PaymentStatusUpdated implements ShouldBroadcast, ShouldDispatchAfterCommit
     public array $payload;
 
     /** @param string $userTable customers|drivers */
-    public function __construct(Payment $payment, string $userTable, ?int $orderId = null)
+    public function __construct(Payment $payment, string $userTable, ?int $orderId = null, ?int $rentalId = null)
     {
         $this->channel = $userTable.'.'.$payment->user_id;
         $this->payload = [
@@ -32,6 +32,7 @@ class PaymentStatusUpdated implements ShouldBroadcast, ShouldDispatchAfterCommit
             'status' => $payment->status,
             'invoice_id' => $payment->invoice_id,
             'order_id' => $orderId,
+            'rental_id' => $rentalId,
         ];
     }
 

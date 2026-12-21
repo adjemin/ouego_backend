@@ -11,6 +11,7 @@ use App\Models\OrderItem;
 use App\Models\Product;
 use App\Models\RoutePoint;
 use App\Models\TypeEnginModel;
+use App\Rentals\RentalAvailability;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Log;
 
@@ -22,7 +23,8 @@ use Illuminate\Support\Facades\Log;
  *  - pas d'invitation déjà refusée ou close pour la commande ;
  *  - moins de trois courses en journée et moins de cinq courses en semaine en cours ;
  *  - le samedi, aucune course en semaine en cours ;
- *  - aucune location en cours aujourd'hui.
+ *  - aucune location en cours aujourd'hui ;
+ *  - aucune réservation (nouveau parcours de location) pendant les jours que la course peut occuper.
  *
  * Chaque type de livraison ajoute ses propres règles dans applyDeliveryTypeRules().
  */
@@ -54,6 +56,15 @@ abstract class NearestDriverAssignmentService
     protected function blockingRentalEndOperator(): string
     {
         return '>=';
+    }
+
+    /**
+     * Type de livraison qui fixe les jours occupés par la course (RentalAvailability::orderWindowEnd).
+     * Null : aujourd'hui seulement.
+     */
+    protected function deliveryTypeCode(): ?string
+    {
+        return null;
     }
 
     /**
@@ -245,7 +256,7 @@ abstract class NearestDriverAssignmentService
             ->selectRaw('ST_Distance(last_location::geography, ST_SetSRID(ST_MakePoint(?, ?), 4326)::geography) as distance', [$longitude, $latitude])
             ->whereRaw('is_available = true')
             ->whereRaw('is_active = true')
-            ->whereRaw("updated_at >= NOW() - INTERVAL '{$this->maxUpdateTime} MINUTE'")
+            ->where('drivers.updated_at', '>=', now()->subMinutes($this->maxUpdateTime))
             ->whereJsonContains('services', $service_slug)
             ->withoutClosedInvitationFor($orderId)
 
@@ -267,6 +278,11 @@ abstract class NearestDriverAssignmentService
             })
 
             ->orderByRaw('last_location <-> ST_SetSRID(ST_MakePoint(?, ?), 4326)::geography', [$longitude, $latitude]);
+
+        $confirmedAt = ($orderId ? Order::find($orderId)?->confirmedAt() : null) ?? now();
+        app(RentalAvailability::class)->excludeDriversWithRental(
+            $query, today(), RentalAvailability::orderWindowEnd($this->deliveryTypeCode(), $confirmedAt),
+        );
 
         $this->applyDeliveryTypeRules($query);
 

@@ -6,6 +6,7 @@ use App\Models\Driver;
 use App\Models\Order;
 use App\Models\OrderInvitation;
 use App\Models\RoutePoint;
+use App\Rentals\RentalAvailability;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Log;
 
@@ -76,6 +77,7 @@ class DriverLocationAssignmentService
      *  - service 'location' dans le JSON services
      *  - pas d'invitation déjà close (refusée) pour cette commande
      *  - aucune location chevauchant [startDate, endDate] (Règle 2)
+     *  - aucune réservation (nouveau parcours) sur ces dates
      *  - si urgent (<24h) : priorité aux chauffeurs sans location active aujourd'hui,
      *    puis tri par count cours en-semaine croissant (Règle 5)
      *  - sinon : tri par distance croissante
@@ -116,6 +118,8 @@ class DriverLocationAssignmentService
                          ->where('location_end_date', '>=', $startDate);
                   });
             });
+
+        app(RentalAvailability::class)->excludeDriversWithRental($query, Carbon::parse($startDate), Carbon::parse($endDate));
 
         if ($isUrgent) {
             // Règle 5 : prioriser les chauffeurs sans location active aujourd'hui

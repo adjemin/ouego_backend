@@ -1,5 +1,14 @@
 # Temps réel avec Laravel Reverb
 
+> **Version 1.1 — 9 octobre 2026**
+
+| Version | Date | Ce qui change pour les apps |
+|---|---|---|
+| **1.1** | 09/10/2026 | App chauffeur : events `order.invitation.updated` et `order.invitation.cancelled` |
+| 1.0 | 29/09/2026 | Première version |
+
+**Votre copie n'a pas de numéro de version ?** Si elle contient `order.invitation.cancelled`, c'est la 1.1 ; sinon, la 1.0.
+
 Les apps client et chauffeur reçoivent les mises à jour des commandes en temps réel via
 **Laravel Reverb**, un serveur WebSocket compatible avec le protocole Pusher.
 

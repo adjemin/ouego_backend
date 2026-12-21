@@ -14,6 +14,8 @@
 - **Le premier chauffeur qui accepte obtient la commande.** Les autres invitations sont alors annulées.
 - Sans acceptation, la recherche est relancée **toutes les 2 minutes**. Une commande toujours sans chauffeur passe au statut **« Chauffeur non trouvé »** **5 minutes** après sa confirmation, sauf les commandes **de nuit** (à 07h00) et les **locations réservées à l'avance** (à la date de début).
 
+> **Location par annonces (nouveau parcours).** Quand le paramètre `RENTAL_MARKETPLACE_ENABLED` vaut `1`, les locations de **7 jours ou moins** (premier et dernier jours compris) ne passent plus par une commande : le client réserve un véhicule précis et le paie en ligne (voir [INTEGRATION_MOBILE_LOCATION.md](INTEGRATION_MOBILE_LOCATION.md)). Les règles de location de ce document restent valables pour les locations **plus longues**.
+
 ---
 
 ## 2. Vocabulaire
@@ -112,6 +114,7 @@ Pour éviter qu'un chauffeur ne prenne trop de commandes, la plateforme applique
 | **Maximum 5 commandes « en semaine »** actives | Au-delà, le chauffeur ne reçoit plus d'invitation. |
 | **Règle du samedi** | Le samedi, un chauffeur qui a **au moins une commande « en semaine » active** ne reçoit **aucune** nouvelle invitation. |
 | **Location en cours** | Un chauffeur dont une **location est en cours aujourd'hui** ne reçoit pas d'invitation (avec une exception pour le type « en semaine », voir 4.5). |
+| **Réservation d'un véhicule** (nouveau parcours) | Un chauffeur réservé ne reçoit pas d'invitation si sa réservation touche un jour que la course peut occuper : **aujourd'hui** (express, en journée), **aujourd'hui et demain** (de nuit), **jusqu'au samedi** (en semaine). La même règle est revérifiée à l'acceptation : « Vous avez une location sur ces dates ». |
 
 ### 4.4 Règles par type de livraison
 
@@ -174,6 +177,7 @@ Pour une location, la plateforme vérifie que le chauffeur est **libre sur toute
 
 - même conditions communes (4.2) ;
 - le chauffeur ne doit avoir **aucune autre location** qui chevauche les dates demandées (hors locations annulées ou échouées) ;
+- il ne doit avoir **aucune réservation** du nouveau parcours sur ces dates ;
 - les limites de charge de la section 4.3 **ne s'appliquent pas** ;
 - **aucun rayon** de distance.
 
@@ -232,6 +236,7 @@ Le client (ou l'application) peut aussi **relancer manuellement** la recherche. 
 | Heure | Tâche | Effet |
 |---|---|---|
 | Toutes les 2 min | Traitement des commandes en attente | Expire les invitations, relance la recherche ou clôt la commande en « Chauffeur non trouvé » une fois l'échéance passée. Ignore les commandes de nuit avant 20h00. |
+| Chaque minute | Échéances des locations par annonces (`rentals:process`) | Annule les réservations non payées ou sans réponse, rembourse, termine les locations et verse la part des chauffeurs |
 | Tous les jours à **20h00** | Attribution des commandes de nuit | Lance la recherche pour les commandes de nuit sans chauffeur |
 | Tous les jours à **05h00** | Réattribution des commandes de nuit | Retire le chauffeur des commandes de nuit non démarrées et relance la recherche |
 
@@ -242,6 +247,7 @@ Le client (ou l'application) peut aussi **relancer manuellement** la recherche. 
 | Paramètre | Valeur par défaut | Effet |
 |---|---|---|
 | `JOURNEE_CUTOFF_HOUR` | `12` | Heure limite pour commander « en journée », également utilisée dans les règles Express |
+| `RENTAL_MARKETPLACE_ENABLED` | `0` | `1` ouvre la location par annonces aux clients et ferme l'ancien parcours aux locations de 7 jours ou moins |
 
 Les autres valeurs (5 chauffeurs, 10 km, 2 min, 5 min, 30 min, créneaux Express et De nuit, pondérations du score) sont **fixées dans le code**. Pour les modifier, il faut une intervention de l'équipe technique.
 
