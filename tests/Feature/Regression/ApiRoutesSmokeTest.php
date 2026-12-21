@@ -6,7 +6,8 @@ use App\Http\Middleware\AssignGuardCustomer;
 use App\Http\Middleware\AssignGuardDriver;
 use App\Models\Customer;
 use App\Models\Driver;
-use App\Services\OrangeSMSService;
+use App\Models\SmsMessage;
+use App\Sms\SmsSender;
 use Illuminate\Routing\Route;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
@@ -42,7 +43,7 @@ class ApiRoutesSmokeTest extends TestCase
         Event::fake();
         Queue::fake();
         Http::fake();
-        $this->mock(OrangeSMSService::class)->shouldIgnoreMissing();
+        $this->mock(SmsSender::class)->shouldReceive('send')->andReturn(new SmsMessage());
 
         $this->customer = Customer::create(['name' => 'Client Smoke', 'phone' => '2250700000001', 'is_active' => true]);
         $this->driver = Driver::factory()->create();
