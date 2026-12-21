@@ -1,10 +1,11 @@
 # Location de véhicules avec chauffeur — intégration dans les apps mobiles
 
-> **Version 4.0 — 21 décembre 2026**
+> **Version 4.1 — 21 décembre 2026**
 
 | Version | Date | Ce qui change pour les apps |
 |---|---|---|
-| **4.0** | 21/12/2026 | **Checklist de sécurité** du véhicule. **Chauffeur** : [11 points](#checklist-de-sécurité) à remplir à l'enregistrement du véhicule ou dans l'annonce, **obligatoires pour envoyer une nouvelle annonce**. **Client** : l'afficher sur [la fiche](#fiche) et [à l'inspection du véhicule](#inspecter-le-véhicule) |
+| **4.1** | 21/12/2026 | **Chauffeur** : Ouego peut [suspendre une annonce](#annonce-suspendue-par-ouego). Afficher le motif, masquer « Republier » et « Supprimer », proposer de contacter le support |
+| 4.0 | 21/12/2026 | **Checklist de sécurité** du véhicule. **Chauffeur** : [11 points](#checklist-de-sécurité) à remplir à l'enregistrement du véhicule ou dans l'annonce, **obligatoires pour envoyer une nouvelle annonce**. **Client** : l'afficher sur [la fiche](#fiche) et [à l'inspection du véhicule](#inspecter-le-véhicule) |
 | 3.2 | 21/12/2026 | **Nuit** : un véhicule sans `night_price` ne se loue plus que de jour. **Client** : [la recherche](#chercher) ne renvoie que les véhicules qui acceptent le `shift` choisi ; `max_day_price` et `sort=price` portent sur le prix de ce créneau. **Chauffeur** : préciser dans [le formulaire](#annonces) de laisser le prix de nuit vide pour refuser la nuit |
 | 3.1 | 16/12/2026 | **Chauffeur** : [supprimer une annonce](#supprimer-une-annonce), `DELETE drivers/rental-listings/{id}` |
 | 3.0 | 16/12/2026 | **Client** : `start_time` [obligatoire pour réserver](#réserver), choisi parmi les heures de `work_day` ; vidéo et PDF des conditions sur la fiche ; `start_time`, `end_time` et `hours_per_day` sur la réservation. **Chauffeur** : retirer du formulaire `day_start`, `day_end` et `late_fee_per_day` ; vidéo et PDF facultatifs ; zone de mise à disposition obligatoire pour envoyer [l'annonce](#annonces) |
@@ -15,7 +16,7 @@
 | 1.0 | 07/12/2026 | Première version : annonces, réservation, paiement, livraison et retour |
 
 **Votre copie n'a pas de numéro de version ?** Elle est antérieure à cet historique. Cherchez dans le fichier, dans cet
-ordre : `safety_checklist` → 4.0 ; « ne se loue plus que de jour » → 3.2 ; `DELETE drivers/rental-listings` → 3.1 ; `start_time` → 3.0 ; `tiered` → 2.3 ; `check-vehicle` → 2.2 ; « ce qui est nouveau » → 2.1 ; `extensions` → 2.0 ;
+ordre : « suspendue par Ouego » → 4.1 ; `safety_checklist` → 4.0 ; « ne se loue plus que de jour » → 3.2 ; `DELETE drivers/rental-listings` → 3.1 ; `start_time` → 3.0 ; `tiered` → 2.3 ; `check-vehicle` → 2.2 ; « ce qui est nouveau » → 2.1 ; `extensions` → 2.0 ;
 sinon 1.0.
 
 Ce guide s'adresse aux développeurs des apps **client** et **chauffeur**. Paiement : voir
@@ -664,9 +665,25 @@ Statuts : `DRAFT` → `PENDING_REVIEW` → `PUBLISHED` ou `REJECTED` (`rejection
 Changer le prix, les photos, la vidéo, le PDF, l'état, la capacité ou les papiers du véhicule renvoie l'annonce en validation : elle est
 masquée en attendant. Si une information obligatoire du véhicule est effacée, l'annonce redevient `DRAFT`. **Prévenir le chauffeur avant d'enregistrer.** Les réservations existantes ne changent pas.
 
+### Annonce suspendue par Ouego
+
+Ouego peut suspendre une annonce, par exemple si le véhicule n'est pas conforme. `rejection_reason` indique qui l'a
+suspendue :
+
+| `status` | `rejection_reason` | Action dans l'app |
+|---|---|---|
+| `SUSPENDED` | `null` | Masquée par le chauffeur : proposer « Republier » (`…/resume`) |
+| `SUSPENDED` | Renseigné | Suspendue par Ouego : afficher le motif et « Contacter le support » ; masquer « Republier » et « Supprimer » |
+
+- Le chauffeur reçoit la notification « Annonce suspendue » avec le motif, puis « Annonce publiée » quand Ouego la remet
+  en ligne.
+- `…/resume` et `DELETE` répondent 400 « Annonce suspendue par Ouego. Contactez le support pour la remettre en ligne ».
+- Il peut corriger l'annonce, le véhicule et la checklist : l'annonce reste `SUSPENDED` jusqu'à la décision d'Ouego.
+- Les réservations existantes ne changent pas.
+
 ### Supprimer une annonce
 
-`DELETE drivers/rental-listings/{id}`, sans corps, quel que soit le statut de l'annonce. Demander confirmation avant l'appel :
+`DELETE drivers/rental-listings/{id}`, sans corps, quel que soit le statut de l'annonce, sauf [suspendue par Ouego](#annonce-suspendue-par-ouego). Demander confirmation avant l'appel :
 la suppression est définitive.
 
 ```json
@@ -677,6 +694,7 @@ la suppression est définitive.
 |---|---|---|
 | 200 | Supprimée | La retirer de la liste. Le véhicule peut recevoir une nouvelle annonce, à valider par Ouego |
 | 400 | Réservation en cours ou à venir, même en attente de paiement | Afficher `message` et, si l'annonce est `PUBLISHED`, proposer de la suspendre |
+| 400 | Annonce suspendue par Ouego | Afficher `message` et « Contacter le support » |
 | 404 | Annonce introuvable ou déjà supprimée | Recharger la liste |
 
 Les réservations passées restent dans « Mes locations » et leurs versements ne changent pas. Une ancienne notification peut

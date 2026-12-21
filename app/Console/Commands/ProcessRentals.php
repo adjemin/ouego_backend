@@ -102,7 +102,9 @@ class ProcessRentals extends Command
             fn (RentalStopRequest $r) => $stops->applyDecision($r),
         );
         $this->each(
-            RentalListing::whereIn('status', [RentalListing::PUBLISHED, RentalListing::REJECTED])
+            RentalListing::where(fn (Builder $q) => $q->whereIn('status', [RentalListing::PUBLISHED, RentalListing::REJECTED])
+                // Sans motif, c'est le chauffeur qui a masqué son annonce
+                ->orWhere(fn (Builder $q) => $q->where('status', RentalListing::SUSPENDED)->whereNotNull('rejection_reason')))
                 ->whereNotNull('reviewed_at')->whereNull('decision_notified_at'),
             fn (RentalListing $l) => $this->claim($l, 'decision_notified_at') && $notifier->listingReviewed($l),
         );

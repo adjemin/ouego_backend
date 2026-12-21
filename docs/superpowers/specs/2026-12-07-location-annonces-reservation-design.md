@@ -107,6 +107,10 @@ ancienne location) verrouille d'abord la ligne du chauffeur. Les contraintes son
 
 Statuts : `DRAFT` → `PENDING_REVIEW` → `PUBLISHED` ou `REJECTED` ; `PUBLISHED` ↔ `SUSPENDED`.
 
+- **Suspension [Décidé]** : par le chauffeur (sans motif, il republie quand il veut) ou par Ouego depuis le dashboard
+  (motif dans `rejection_reason`). Dans ce second cas, le chauffeur ne peut ni republier ni supprimer l'annonce, et ses
+  corrections ne la renvoient pas en validation : seul Ouego la remet en ligne.
+
 - **Contenu [Décidé]** : celui du §3 du cahier des charges. Obligatoires : prix par jour, année, état, capacité,
   conditions, 4 à 10 photos dont avant, arrière, côté, et intérieur ou benne.
 - **Année** : reprise de `date_mise_en_production` du véhicule.

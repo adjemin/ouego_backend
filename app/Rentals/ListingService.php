@@ -27,6 +27,8 @@ class ListingService
 
     private const REQUIRED_CONDITIONS = ['fuel', 'usage_zone'];
 
+    private const SUSPENDED_BY_OUEGO = 'Annonce suspendue par Ouego. Contactez le support pour la remettre en ligne';
+
     private const MIN_PHOTOS = 4;
 
     private const TIPPER = 'camion-benne';
@@ -89,7 +91,8 @@ class ListingService
 
             if (in_array($listing->status, self::SUBMITTED, true)) {
                 $this->assertComplete($listing);
-                if ($needsReview) {
+                // Suspendue par Ouego : elle le reste, l'admin relit l'annonce avant de la remettre en ligne
+                if ($needsReview && ! $listing->isSuspendedByOuego()) {
                     $this->sendToReview($listing);
                 }
             }
@@ -122,7 +125,10 @@ class ListingService
     public function resume(RentalListing $listing): RentalListing
     {
         return $this->transition($listing, [RentalListing::SUSPENDED], 'Cette annonce n\'est pas suspendue',
-            fn (RentalListing $listing) => $listing->update(['status' => RentalListing::PUBLISHED]));
+            function (RentalListing $listing) {
+                $this->assertNotSuspendedByOuego($listing);
+                $listing->update(['status' => RentalListing::PUBLISHED]);
+            });
     }
 
     /** Supprime l'annonce, ou l'archive si des réservations passées s'y rattachent. */
@@ -132,6 +138,8 @@ class ListingService
             // Même verrou que la réservation : l'une passe entièrement avant l'autre
             Driver::whereKey($listing->driver_id)->lockForUpdate()->first();
             $listing = RentalListing::whereKey($listing->id)->lockForUpdate()->firstOrFail();
+            // Supprimer puis recréer l'annonce ferait oublier la suspension
+            $this->assertNotSuspendedByOuego($listing);
 
             if ($listing->rentals()->whereIn('status', Rental::IN_PROGRESS)->exists()) {
                 throw new RentalRefused("Ce véhicule a une réservation en cours ou à venir : vous pourrez supprimer l'annonce une fois la location terminée");
@@ -172,6 +180,7 @@ class ListingService
     /**
      * Papiers, type ou année du véhicule modifiés : Ouego doit relire l'annonce déjà soumise. Si un élément obligatoire
      * a été effacé, elle redevient un brouillon : le chauffeur la complète avant de la soumettre à nouveau.
+     * Suspendue par Ouego, elle le reste.
      */
     public function vehicleChanged(Engin $car): void
     {
@@ -179,9 +188,11 @@ class ListingService
             $listing = RentalListing::where('engin_id', $car->id)->whereIn('status', self::SUBMITTED)->lockForUpdate()->first();
             if ($listing) {
                 $listing->revision++;
-                $this->missing($listing)
-                    ? $listing->fill(['status' => RentalListing::DRAFT])->save()
-                    : $this->sendToReview($listing);
+                match (true) {
+                    $listing->isSuspendedByOuego() => $listing->save(),
+                    $this->missing($listing) !== [] => $listing->fill(['status' => RentalListing::DRAFT])->save(),
+                    default => $this->sendToReview($listing),
+                };
             }
         });
     }
@@ -266,6 +277,13 @@ class ListingService
             throw new RentalRefused(ListingGaps::summary($details), 422, [
                 'missing' => array_column($details, 'code'), 'missing_details' => $details,
             ]);
+        }
+    }
+
+    private function assertNotSuspendedByOuego(RentalListing $listing): void
+    {
+        if ($listing->isSuspendedByOuego()) {
+            throw new RentalRefused(self::SUSPENDED_BY_OUEGO);
         }
     }
 
