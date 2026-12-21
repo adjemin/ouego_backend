@@ -1,10 +1,11 @@
 # Location de véhicules avec chauffeur — intégration dans les apps mobiles
 
-> **Version 3.2 — 21 décembre 2026**
+> **Version 4.0 — 21 décembre 2026**
 
 | Version | Date | Ce qui change pour les apps |
 |---|---|---|
-| **3.2** | 21/12/2026 | **Nuit** : un véhicule sans `night_price` ne se loue plus que de jour. **Client** : [la recherche](#chercher) ne renvoie que les véhicules qui acceptent le `shift` choisi ; `max_day_price` et `sort=price` portent sur le prix de ce créneau. **Chauffeur** : préciser dans [le formulaire](#annonces) de laisser le prix de nuit vide pour refuser la nuit |
+| **4.0** | 21/12/2026 | **Checklist de sécurité** du véhicule. **Chauffeur** : [11 points](#checklist-de-sécurité) à remplir à l'enregistrement du véhicule ou dans l'annonce, **obligatoires pour envoyer une nouvelle annonce**. **Client** : l'afficher sur [la fiche](#fiche) et [à l'inspection du véhicule](#inspecter-le-véhicule) |
+| 3.2 | 21/12/2026 | **Nuit** : un véhicule sans `night_price` ne se loue plus que de jour. **Client** : [la recherche](#chercher) ne renvoie que les véhicules qui acceptent le `shift` choisi ; `max_day_price` et `sort=price` portent sur le prix de ce créneau. **Chauffeur** : préciser dans [le formulaire](#annonces) de laisser le prix de nuit vide pour refuser la nuit |
 | 3.1 | 16/12/2026 | **Chauffeur** : [supprimer une annonce](#supprimer-une-annonce), `DELETE drivers/rental-listings/{id}` |
 | 3.0 | 16/12/2026 | **Client** : `start_time` [obligatoire pour réserver](#réserver), choisi parmi les heures de `work_day` ; vidéo et PDF des conditions sur la fiche ; `start_time`, `end_time` et `hours_per_day` sur la réservation. **Chauffeur** : retirer du formulaire `day_start`, `day_end` et `late_fee_per_day` ; vidéo et PDF facultatifs ; zone de mise à disposition obligatoire pour envoyer [l'annonce](#annonces) |
 | 2.3 | 16/12/2026 | [Barème d'annulation unique](#suivre-annuler-confirmer) (`tiered` ou `free`) : le chauffeur ne choisit plus `cancellation_policy` |
@@ -14,7 +15,7 @@
 | 1.0 | 07/12/2026 | Première version : annonces, réservation, paiement, livraison et retour |
 
 **Votre copie n'a pas de numéro de version ?** Elle est antérieure à cet historique. Cherchez dans le fichier, dans cet
-ordre : « ne se loue plus que de jour » → 3.2 ; `DELETE drivers/rental-listings` → 3.1 ; `start_time` → 3.0 ; `tiered` → 2.3 ; `check-vehicle` → 2.2 ; « ce qui est nouveau » → 2.1 ; `extensions` → 2.0 ;
+ordre : `safety_checklist` → 4.0 ; « ne se loue plus que de jour » → 3.2 ; `DELETE drivers/rental-listings` → 3.1 ; `start_time` → 3.0 ; `tiered` → 2.3 ; `check-vehicle` → 2.2 ; « ce qui est nouveau » → 2.1 ; `extensions` → 2.0 ;
 sinon 1.0.
 
 Ce guide s'adresse aux développeurs des apps **client** et **chauffeur**. Paiement : voir
@@ -165,6 +166,9 @@ calendrier (par défaut, celui du début). La réponse contient les champs de la
 
 `conditions.fuel` : `customer` (à la charge du client) ou `included`. `usage_zone` : `city`, `intercity`, `no_abroad`.
 Facultatifs : `deposit_amount`, `overtime_hour_price` (au-delà des heures de la journée), `text`, `document_url`.
+
+`safety_checklist` : points de sécurité déclarés par le chauffeur, même forme que [dans la réservation](#inspecter-le-véhicule).
+`null` : non renseignée.
 
 `document_url` : contrat ou conditions du propriétaire, en PDF. Afficher un bouton « Télécharger les conditions (PDF) »
 **avant** la case d'acceptation. `video` : courte vidéo du véhicule, ou `null`.
@@ -336,6 +340,27 @@ lendemain. Les trois sont `null` sur les anciennes réservations, dont `conditio
 
 `driver` est rempli à partir de `CONFIRMED` : c'est le conducteur désigné, ou le propriétaire.
 
+#### Inspecter le véhicule
+
+À l'arrivée du véhicule, afficher la checklist de la réservation sur l'écran qui propose « Confirmer la réception » : le
+client la compare au véhicule. Extrait :
+
+```json
+{
+  "safety_checklist": [
+    { "code": "lights", "label": "Phares, feux et clignotants en état de marche", "is_compliant": true },
+    { "code": "beacon", "label": "Gyrophare installé au-dessus du véhicule", "is_compliant": false }
+  ]
+}
+```
+
+- Les 11 points sont toujours tous présents, dans l'ordre d'affichage. Afficher `label` tel quel, avec « Conforme » ou
+  « Non conforme » selon `is_compliant`.
+- `null` : afficher « Checklist non renseignée par le chauffeur ».
+- Elle suit les corrections du chauffeur jusqu'à la livraison déclarée, puis ne change plus.
+- Elle est **informative** : le client n'a rien à cocher ni à envoyer. Si le véhicule ne correspond pas, proposer de
+  contacter le support ; une fois livrée, la location ne s'annule pas dans l'app.
+
 **Remboursement avant la livraison.** Un seul barème pour toutes les annonces (`tiered`). Le délai se compte avant le
 premier jour à 00:00 :
 
@@ -486,6 +511,41 @@ et `date_mise_en_production` (`2020` ou `2020-05-01`). Immatriculation déjà pr
 `car_docs` : tableau d'URL, avec la photo de la carte grise. Une annonce exige `type_engin_model_slug`, `immatriculation`,
 `date_mise_en_production`, `numero_carte_grise` **et** `car_docs` : les demander dans « Mes véhicules ».
 
+### Checklist de sécurité
+
+Le chauffeur indique pour chaque point s'il est conforme (`true`) ou non (`false`). Le client voit ses réponses.
+
+| Code | Texte à afficher |
+|---|---|
+| `lights` | Phares, feux et clignotants en état de marche |
+| `reverse_alarm` | Alarme de recul |
+| `fire_extinguisher` | Extincteur |
+| `warning_triangles` | Deux triangles de signalisation |
+| `beacon` | Gyrophare installé au-dessus du véhicule |
+| `first_aid_kit` | Boîte de premiers secours / pharmacie |
+| `reflective_strips` | Bandes réfléchissantes ou fluorescentes sur la cabine et le long de la benne |
+| `tyres` | Pneus en bon état et pneu de secours en état |
+| `windshield_mirrors` | Pare-brise et rétroviseurs sans fissure compromettant la sécurité |
+| `no_oil_leak` | Aucune fuite d'huile moteur ou hydraulique |
+| `driver_ppe` | EPI requis pour le chauffeur |
+
+```json
+{ "safety_checklist": { "lights": true, "reverse_alarm": true, "fire_extinguisher": true, "warning_triangles": true, "beacon": false, "first_aid_kit": true, "reflective_strips": true, "tyres": true, "windshield_mirrors": true, "no_oil_leak": true, "driver_ppe": true } }
+```
+
+| Où | Route |
+|---|---|
+| Enregistrement et modification du véhicule | `POST drivers/cars/create`, `PUT drivers/cars/{id}/update` |
+| Création et modification de l'annonce | `POST drivers/rental-listings`, `PUT drivers/rental-listings/{id}` |
+
+- C'est la même checklist partout : elle appartient au véhicule. L'annonce la renvoie sous cette forme, pour préremplir
+  le formulaire (`null` : pas encore remplie).
+- **Toujours envoyer les 11 points.** Un point absent, vide ou inconnu : 400 sur les routes du véhicule, 422 sur celles
+  de l'annonce, avec un `message` à afficher. Ne pas présélectionner de réponse. Champ non envoyé : rien ne change.
+- Obligatoire pour envoyer une annonce (`missing` : `safety_checklist`). Un point non conforme ne bloque rien.
+- **Véhicules déjà enregistrés** : l'annonce en ligne le reste. Si `safety_checklist` est `null`, inviter le chauffeur à
+  la remplir en modifiant son annonce. La remplir ou la corriger ne renvoie pas l'annonce en validation.
+
 ### Annonces
 
 | Route | Rôle |
@@ -595,6 +655,7 @@ dans la liste) : il contient alors aussi les champs de l'annonce (`listing`).
 | `bucket_volume_m3` | Camions-bennes seulement |
 | `photos`, `photos.front`, `photos.back`, `photos.side`, `photos.interior` | 4 à 10 photos ; `photos.interior` accepte `interior` ou `bucket` |
 | `conditions.fuel`, `conditions.usage_zone` | Conditions |
+| `safety_checklist` | [Checklist de sécurité](#checklist-de-sécurité) |
 | `year`, `immatriculation`, `carte_grise`, `model` | À compléter sur le véhicule |
 | `model_km_price` | Prix au km non réglé par Ouego : contacter le support |
 

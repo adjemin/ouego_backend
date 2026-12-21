@@ -5,6 +5,7 @@ namespace App\Http\Resources\Rentals;
 use App\Models\RentalListing;
 use App\Rentals\CancellationPolicy;
 use App\Rentals\RentalOffer;
+use App\Rentals\SafetyChecklist;
 use App\Rentals\WorkDay;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
@@ -31,6 +32,7 @@ class ListingDetailResource extends ListingCardResource
             'max_days' => $this->max_days,
             'conditions' => $this->currentConditions(),
             'work_day' => WorkDay::options(),
+            'safety_checklist' => SafetyChecklist::describe($this->engin?->safety_checklist),
             'refused_products' => $this->refused_products ?? [],
             'refused_products_text' => $this->refused_products_text,
             'is_available' => $this->isAvailable,

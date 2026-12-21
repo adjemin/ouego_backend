@@ -3,6 +3,7 @@
 namespace App\Http\Requests\API;
 
 use App\Models\RentalListingPhoto;
+use App\Rentals\SafetyChecklist;
 use Illuminate\Validation\Rule;
 
 /**
@@ -50,11 +51,11 @@ class SaveRentalListingRequest extends RentalRequest
             'photos' => ['sometimes', 'array', 'max:10'],
             'photos.*.url' => ['required', 'url', 'max:2048'],
             'photos.*.position' => ['required', Rule::in(RentalListingPhoto::POSITIONS)],
-        ];
+        ] + SafetyChecklist::rules();
     }
 
     public function messages(): array
     {
-        return parent::messages() + ['video_duration_seconds.between' => 'La vidéo doit durer 30 secondes au plus'];
+        return parent::messages() + ['video_duration_seconds.between' => 'La vidéo doit durer 30 secondes au plus'] + SafetyChecklist::messages();
     }
 }

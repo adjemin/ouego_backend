@@ -48,6 +48,7 @@ class Rental extends Model
         'designated_driver_phone', 'delivered_at', 'received_at', 'returned_at', 'finished_at', 'cancelled_at',
         'cancelled_by', 'cancel_reason', 'refund_amount', 'cancel_notified_at', 'no_show_alerted_at',
         'delivery_reminded_at', 'cancellation_policy', 'stop_day', 'stopped_at', 'stopped_by', 'stop_reason',
+        'safety_checklist',
     ];
 
     protected $casts = [
@@ -70,6 +71,7 @@ class Rental extends Model
         'commission_amount' => 'integer',
         'driver_amount' => 'integer',
         'conditions_snapshot' => 'array',
+        'safety_checklist' => 'array',
         'is_out_of_city' => 'boolean',
         'driver_expenses_per_day' => 'integer',
         'payment_expires_at' => 'datetime',

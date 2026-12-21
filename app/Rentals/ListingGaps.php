@@ -35,6 +35,7 @@ class ListingGaps
             'photos.back' => "Photo manquante : ajoutez une photo de l'arrière du véhicule.",
             'photos.side' => 'Photo manquante : ajoutez une photo du côté du véhicule.',
             'photos.interior' => "Photo manquante : ajoutez une photo de l'intérieur ou de la benne.",
+            'safety_checklist' => "Checklist de sécurité manquante : indiquez pour chaque point s'il est conforme ou non. Si elle n'apparaît pas, mettez l'application à jour.",
             'conditions.fuel' => 'Carburant non précisé : indiquez s\'il est à la charge du client ou inclus dans le prix.',
             'conditions.usage_zone' => "Zone d'utilisation manquante : indiquez où le véhicule peut circuler.",
         ],

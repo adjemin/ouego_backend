@@ -41,7 +41,7 @@ class ListingService
 
         try {
             return DB::transaction(function () use ($driver, $car, $data) {
-                $listing = new RentalListing(Arr::except($data, ['photos', 'engin_id']));
+                $listing = new RentalListing(Arr::except($data, ['photos', 'engin_id', 'safety_checklist']));
                 $listing->engin_id = $car->id;
                 $listing->driver_id = $driver->id;
                 // Supprimer puis recréer l'annonce n'efface pas un recul dans la recherche
@@ -49,6 +49,7 @@ class ListingService
                 $this->checkDurations($listing);
                 $listing->save();
                 $this->replacePhotos($listing, $data['photos'] ?? []);
+                $this->saveChecklist($car, $data);
 
                 return $listing->fresh();
             });
@@ -67,7 +68,8 @@ class ListingService
         return DB::transaction(function () use ($listing, $data) {
             $listing = RentalListing::whereKey($listing->id)->lockForUpdate()->firstOrFail();
             $document = $listing->conditions['document_url'] ?? null;
-            $listing->fill(Arr::except($data, ['photos', 'engin_id']));
+            $listing->fill(Arr::except($data, ['photos', 'engin_id', 'safety_checklist']));
+            $this->saveChecklist($listing->engin()->first(), $data);
             if ($listing->video_url === null) {
                 $listing->video_duration_seconds = null;
             }
@@ -203,6 +205,8 @@ class ListingService
             'photos.back' => $positions->contains('back'),
             'photos.side' => $positions->contains('side'),
             'photos.interior' => $positions->contains('interior') || $positions->contains('bucket'),
+            // Les annonces déjà envoyées avant son ajout restent modifiables et en ligne sans elle
+            'safety_checklist' => in_array($listing->status, self::SUBMITTED, true) || $car?->safety_checklist !== null,
         ] + $this->vehicleChecks($car);
         foreach (self::REQUIRED_CONDITIONS as $field) {
             $checks["conditions.{$field}"] = ! empty($conditions[$field]);
@@ -289,6 +293,14 @@ class ListingService
 
             return $listing->fresh();
         });
+    }
+
+    /** La checklist appartient au véhicule, mais le chauffeur peut aussi la remplir depuis son annonce. Sans nouvelle validation. */
+    private function saveChecklist(?Engin $car, array $data): void
+    {
+        if (isset($data['safety_checklist'])) {
+            $car?->update(['safety_checklist' => SafetyChecklist::normalize($data['safety_checklist'])]);
+        }
     }
 
     private function checkDurations(RentalListing $listing): void
