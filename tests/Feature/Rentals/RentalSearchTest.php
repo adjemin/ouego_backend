@@ -94,10 +94,41 @@ class RentalSearchTest extends TestCase
 
         $this->assertEqualsCanonicalizing([$cheap->id, $new->id, $unverified->id], $this->ids());
         $this->assertSame([$flatbed->id], $this->ids(['type_engin' => 'camion-plateau-standard']));
-        $this->assertSame([$cheap->id], $this->ids(['max_day_price' => 40000, 'shift' => 'night']));
+        $this->assertSame([$cheap->id], $this->ids(['max_day_price' => 40000]));
         $this->assertSame([$new->id], $this->ids(['new_only' => 'true']));
         $this->assertSame([$new->id], $this->ids(['min_year' => 2025]));
         $this->assertSame([$unverified->id], $this->ids(['model' => '10-roues']));
+    }
+
+    /** @test */
+    public function a_listing_without_a_night_price_is_only_offered_for_the_day()
+    {
+        $this->fakeGoogle();
+        $dayOnly = $this->listing(['night_price' => null]);
+        $dayAndNight = $this->listing(['night_price' => 30000]);
+
+        $this->assertEqualsCanonicalizing([$dayOnly->id, $dayAndNight->id], $this->ids(['shift' => 'day']));
+        $this->assertSame([$dayAndNight->id], $this->ids(['shift' => 'night']));
+        $this->assertSame([$dayAndNight->id], $this->ids(['shift' => 'double']));
+    }
+
+    /** @test */
+    public function the_price_filter_and_sort_use_the_price_of_the_chosen_shift()
+    {
+        $this->fakeGoogle();
+        // Jour : a < b < c. Nuit : c < b < a. Jour et nuit : b (90 000) < c (95 000) < a (120 000)
+        $a = $this->listing(['day_price' => 40000, 'night_price' => 80000]);
+        $b = $this->listing(['day_price' => 50000, 'night_price' => 40000]);
+        $c = $this->listing(['day_price' => 70000, 'night_price' => 25000]);
+
+        $this->assertSame([$a->id, $b->id, $c->id], $this->ids(['sort' => 'price', 'shift' => 'day']));
+        $this->assertSame([$c->id, $b->id, $a->id], $this->ids(['sort' => 'price', 'shift' => 'night']));
+        $this->assertSame([$b->id, $c->id, $a->id], $this->ids(['sort' => 'price', 'shift' => 'double']));
+
+        // Le maximum est compris
+        $this->assertSame([$a->id, $b->id], $this->ids(['sort' => 'price', 'shift' => 'day', 'max_day_price' => 50000]));
+        $this->assertSame([$c->id, $b->id], $this->ids(['sort' => 'price', 'shift' => 'night', 'max_day_price' => 40000]));
+        $this->assertSame([$b->id], $this->ids(['sort' => 'price', 'shift' => 'double', 'max_day_price' => 90000]));
     }
 
     /** @test */

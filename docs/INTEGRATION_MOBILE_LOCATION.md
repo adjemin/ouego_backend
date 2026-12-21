@@ -1,10 +1,11 @@
 # Location de véhicules avec chauffeur — intégration dans les apps mobiles
 
-> **Version 3.1 — 16 décembre 2026**
+> **Version 3.2 — 21 décembre 2026**
 
 | Version | Date | Ce qui change pour les apps |
 |---|---|---|
-| **3.1** | 16/12/2026 | **Chauffeur** : [supprimer une annonce](#supprimer-une-annonce), `DELETE drivers/rental-listings/{id}` |
+| **3.2** | 21/12/2026 | **Nuit** : un véhicule sans `night_price` ne se loue plus que de jour. **Client** : [la recherche](#chercher) ne renvoie que les véhicules qui acceptent le `shift` choisi ; `max_day_price` et `sort=price` portent sur le prix de ce créneau. **Chauffeur** : préciser dans [le formulaire](#annonces) de laisser le prix de nuit vide pour refuser la nuit |
+| 3.1 | 16/12/2026 | **Chauffeur** : [supprimer une annonce](#supprimer-une-annonce), `DELETE drivers/rental-listings/{id}` |
 | 3.0 | 16/12/2026 | **Client** : `start_time` [obligatoire pour réserver](#réserver), choisi parmi les heures de `work_day` ; vidéo et PDF des conditions sur la fiche ; `start_time`, `end_time` et `hours_per_day` sur la réservation. **Chauffeur** : retirer du formulaire `day_start`, `day_end` et `late_fee_per_day` ; vidéo et PDF facultatifs ; zone de mise à disposition obligatoire pour envoyer [l'annonce](#annonces) |
 | 2.3 | 16/12/2026 | [Barème d'annulation unique](#suivre-annuler-confirmer) (`tiered` ou `free`) : le chauffeur ne choisit plus `cancellation_policy` |
 | 2.2 | 16/12/2026 | [`check-vehicle`](#annonces) à appeler avant le formulaire d'annonce ; `missing_details` explique ce qui manque |
@@ -13,7 +14,7 @@
 | 1.0 | 07/12/2026 | Première version : annonces, réservation, paiement, livraison et retour |
 
 **Votre copie n'a pas de numéro de version ?** Elle est antérieure à cet historique. Cherchez dans le fichier, dans cet
-ordre : `start_time` → 3.0 ; `tiered` → 2.3 ; `check-vehicle` → 2.2 ; « ce qui est nouveau » → 2.1 ; `extensions` → 2.0 ;
+ordre : « ne se loue plus que de jour » → 3.2 ; `DELETE drivers/rental-listings` → 3.1 ; `start_time` → 3.0 ; `tiered` → 2.3 ; `check-vehicle` → 2.2 ; « ce qui est nouveau » → 2.1 ; `extensions` → 2.0 ;
 sinon 1.0.
 
 Ce guide s'adresse aux développeurs des apps **client** et **chauffeur**. Paiement : voir
@@ -67,7 +68,7 @@ Champs ajoutés aux réponses existantes :
 
 - Préfixe `/api/v1`, jeton du client ou du chauffeur obligatoire.
 - Dates de location : `AAAA-MM-JJ`. Horodatages : UTC, soit l'heure d'Abidjan. Montants : entiers XOF.
-- `shift` : `day`, `night` ou `double` (jour et nuit).
+- `shift` : `day`, `night` ou `double` (jour et nuit). `night` et `double` exigent un véhicule avec un `night_price`.
 - Les photos sont des URL déjà hébergées, comme pour les documents du chauffeur.
 - Les messages sont en français et peuvent être affichés tels quels.
 
@@ -92,6 +93,16 @@ GET /api/v1/rental-listings/search?type_engin=camion-benne&start_date=2026-12-15
 ```
 
 Facultatifs : `model`, `max_day_price`, `new_only=1`, `min_year`, `sort` (`distance` par défaut, `price`, `year`), `page`.
+
+**Faire choisir le créneau au client avant la recherche** : « Jour » (`day`), « Nuit » (`night`) ou « Jour et nuit »
+(`double`). En `night` et `double`, seuls les véhicules avec un prix de nuit sont renvoyés. `max_day_price` et
+`sort=price` portent sur le prix par jour du créneau, hors livraison :
+
+| `shift` | Prix par jour |
+|---|---|
+| `day` | `day_price` |
+| `night` | `night_price` |
+| `double` | `day_price` + `night_price` |
 
 ```json
 {
@@ -160,6 +171,9 @@ Facultatifs : `deposit_amount`, `overtime_hour_price` (au-delà des heures de la
 
 **C'est le client qui choisit l'heure d'ouverture du chantier**, la même chaque jour. Une journée compte 8 h à partir de
 cette heure (16 h pour `double`). Proposer les heures de `work_day` pour le créneau choisi.
+
+Si `night_price` est `null`, le véhicule ne se loue que de jour : ne proposer que `day` sur la fiche. En `night` ou
+`double`, `is_available` vaut `false` et la réservation est refusée (400 « Ce véhicule ne se loue que de jour »).
 
 Si `is_out_of_city` est vrai, le client paie la nourriture et le logement du chauffeur, en dehors de l'app. Afficher la
 règle, et `driver_expenses_per_day` s'il est renseigné, avec une case à cocher.
@@ -503,6 +517,9 @@ et `date_mise_en_production` (`2020` ou `2020-05-01`). Immatriculation déjà pr
 ```
 
 `photos` et `conditions` remplacent la valeur précédente : toujours les envoyer en entier.
+
+**Prix de nuit** (facultatif) : renseigné, le véhicule est proposé de jour, de nuit et jour et nuit ; à `null`, de jour
+seulement. L'écrire sous le champ : « Laissez vide si vous ne travaillez pas la nuit ».
 
 **Horaires et retard : retirer ces champs du formulaire.** `day_start`, `day_end` et `late_fee_per_day` n'existent plus ;
 une ancienne version qui les envoie n'a pas d'erreur, ils sont ignorés et absents des réponses.

@@ -26,7 +26,8 @@ class RentalPricing
         int $kmPrice,
         int $commission,
     ): RentalQuote {
-        // Sans prix de nuit, la nuit est facturée au prix du jour
+        // Une annonce sans prix de nuit n'est plus réservable la nuit (RentalListing::acceptsShift). Le prix du jour ne
+        // sert plus qu'aux locations de nuit déjà réservées, que le client peut prolonger
         $night = $nightPrice ?? $dayPrice;
         $unitPrice = match ($shift) {
             Rental::SHIFT_DAY => $dayPrice,
@@ -43,6 +44,16 @@ class RentalPricing
         return new RentalQuote(
             $days, $unitPrice, $rental, $distanceKm, $kmPrice, $delivery, $total, $commission, max(0, $total - $commission),
         );
+    }
+
+    /** Prix par jour du créneau, en SQL, pour les annonces qui l'acceptent. */
+    public static function unitPriceSql(string $shift): string
+    {
+        return match ($shift) {
+            Rental::SHIFT_DAY => 'rental_listings.day_price',
+            Rental::SHIFT_NIGHT => 'rental_listings.night_price',
+            Rental::SHIFT_DOUBLE => '(rental_listings.day_price + rental_listings.night_price)',
+        };
     }
 
     /** Prix au km du modèle, ou null s'il n'est pas configuré : le véhicule ne peut alors pas être loué. */

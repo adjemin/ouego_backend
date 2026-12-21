@@ -82,6 +82,19 @@ class ListingDetailTest extends TestCase
     }
 
     /** @test */
+    public function a_vehicle_without_a_night_price_is_unavailable_at_night()
+    {
+        $dayOnly = $this->listing(['night_price' => null]);
+        $dayAndNight = $this->listing(['night_price' => 30000]);
+
+        $this->detail($dayOnly, ['shift' => 'day'])->assertOk()->assertJsonPath('data.is_available', true);
+        foreach (['night', 'double'] as $shift) {
+            $this->detail($dayOnly, ['shift' => $shift])->assertOk()->assertJsonPath('data.is_available', false);
+            $this->detail($dayAndNight, ['shift' => $shift])->assertOk()->assertJsonPath('data.is_available', true);
+        }
+    }
+
+    /** @test */
     public function a_hidden_listing_is_not_found()
     {
         $this->detail($this->listing(['status' => RentalListing::SUSPENDED]))->assertNotFound();
