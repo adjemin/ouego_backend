@@ -1,7 +1,7 @@
 {
   "info": {
-    "name": "OUEGO API — v3.1 (21/12/2026)",
-    "description": "**Version 3.1 — 21 décembre 2026.** Historique : `docs/postman/README.md`.\n\nAPI des apps mobiles OUEGO (client et chauffeur) : commandes d'agrégats et de courses, paiement en ligne Jèko, portefeuille chauffeur et location de véhicules avec chauffeur.\n\n## Démarrer\n\n1. Importer la collection et l'environnement `OUEGO.postman_environment.json`.\n2. Renseigner `base_url` (sans `/api` à la fin), `customer_phone` et `driver_phone`.\n3. Client : `Envoyer le code de connexion`, puis `Vérifier le code et se connecter` avec le code reçu par SMS. Le jeton est enregistré dans `customer_token`.\n4. Chauffeur : même chose dans le dossier 2, le jeton va dans `driver_token`.\n\nChaque requête porte déjà la bonne authentification : jeton client, jeton chauffeur ou aucune.\n\n## Conventions\n\n- Préfixe `/api/v1`, sauf `driver-carriers`.\n- Toujours envoyer `Accept: application/json`, sinon une erreur peut renvoyer une page HTML.\n- Réponse : `{ \"success\": true, \"data\": …, \"message\": \"…\" }` ou `{ \"success\": false, \"message\": \"…\" }`. Les messages sont en français et peuvent être affichés tels quels.\n- Montants : entiers en XOF. Horodatages : UTC, soit l'heure d'Abidjan.\n- 401 : jeton absent, invalide (« Token is Invalid ») ou expiré (« Token is Expired »). 403 : compte bloqué.\n\n## Exemples\n\nLes exemples de réponse sont de vrais échanges, enregistrés pendant les tests automatisés sur une base de test avec des données fictives. Les identifiants, dates et montants sont donc ceux des tests. Les jetons sont masqués.\n\n## Guides détaillés (dépôt ouego_backend)\n\n- `docs/INTEGRATION_MOBILE_PAIEMENT_JEKO.md` : paiement, recharge et retrait\n- `docs/INTEGRATION_MOBILE_LOCATION.md` : location de véhicules\n- `docs/REVERB.md` : temps réel\n- `docs/REGLES_PASSATION_ET_ATTRIBUTION_COMMANDES.md` : règles des commandes\n",
+    "name": "OUEGO API — v3.2 (24/12/2026)",
+    "description": "**Version 3.2 — 24 décembre 2026.** Historique : `docs/postman/README.md`.\n\nAPI des apps mobiles OUEGO (client et chauffeur) : commandes d'agrégats et de courses, paiement en ligne Jèko, portefeuille chauffeur et location de véhicules avec chauffeur.\n\n## Démarrer\n\n1. Importer la collection et l'environnement `OUEGO.postman_environment.json`.\n2. Renseigner `base_url` (sans `/api` à la fin), `customer_phone` et `driver_phone`.\n3. Client : `Envoyer le code de connexion`, puis `Vérifier le code et se connecter` avec le code reçu par SMS. Le jeton est enregistré dans `customer_token`.\n4. Chauffeur : même chose dans le dossier 2, le jeton va dans `driver_token`.\n\nChaque requête porte déjà la bonne authentification : jeton client, jeton chauffeur ou aucune.\n\n## Conventions\n\n- Préfixe `/api/v1`, sauf `driver-carriers`.\n- Toujours envoyer `Accept: application/json`, sinon une erreur peut renvoyer une page HTML.\n- Réponse : `{ \"success\": true, \"data\": …, \"message\": \"…\" }` ou `{ \"success\": false, \"message\": \"…\" }`. Les messages sont en français et peuvent être affichés tels quels.\n- Montants : entiers en XOF. Horodatages : UTC, soit l'heure d'Abidjan.\n- 401 : jeton absent, invalide (« Token is Invalid ») ou expiré (« Token is Expired »). 403 : compte bloqué.\n\n## Exemples\n\nLes exemples de réponse sont de vrais échanges, enregistrés pendant les tests automatisés sur une base de test avec des données fictives. Les identifiants, dates et montants sont donc ceux des tests. Les jetons sont masqués.\n\n## Guides détaillés (dépôt ouego_backend)\n\n- `docs/INTEGRATION_MOBILE_PAIEMENT_JEKO.md` : paiement, recharge et retrait\n- `docs/INTEGRATION_MOBILE_LOCATION.md` : location de véhicules\n- `docs/REVERB.md` : temps réel\n- `docs/REGLES_PASSATION_ET_ATTRIBUTION_COMMANDES.md` : règles des commandes\n",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "auth": {
@@ -18713,7 +18713,7 @@
                 }
               ]
             },
-            "description": "En `CONFIRMED`, du premier jour jusqu'à 24 h après la fin des dates. **Corps** : `photos` (4 à 20 URL).\n\n**Authentification** : Jeton **chauffeur** (`driver_token`).\n\n**Règles de validation** (`RentalPhotosRequest`)\n\n| Champ | Règles |\n|---|---|\n| `photos` | `required · array · min:4 · max:20` |\n| `photos.*` | `required · url · max:2048` |\n\n**Erreurs observées** : 400 « La livraison se déclare à partir du premier jour de location » ; 400 « Cette réservation ne peut pas être livrée » ; 400 « Le délai pour déclarer la livraison est dépassé » ; 404 « Réservation introuvable » ; 422 « Le champ photos doit valoir ou contenir au moins 4 »."
+            "description": "En `CONFIRMED`, du premier jour jusqu'à 24 h après la fin des dates. **Corps** : `photos` (1 à 20 URL).\n\n**Authentification** : Jeton **chauffeur** (`driver_token`).\n\n**Règles de validation** (`RentalPhotosRequest`)\n\n| Champ | Règles |\n|---|---|\n| `photos` | `required · array · min:1 · max:20` |\n| `photos.*` | `required · url · max:2048` |\n\n**Erreurs observées** : 400 « La livraison se déclare à partir du premier jour de location » ; 400 « Cette réservation ne peut pas être livrée » ; 400 « Le délai pour déclarer la livraison est dépassé » ; 404 « Réservation introuvable » ; 422 « Le champ photos est obligatoire »."
           },
           "response": [
             {
@@ -19042,7 +19042,7 @@
               "body": "{\n  \"success\": false,\n  \"message\": \"Réservation introuvable\"\n}"
             },
             {
-              "name": "422 — Le champ photos doit valoir ou contenir au moins 4",
+              "name": "422 — Le champ photos est obligatoire",
               "originalRequest": {
                 "method": "PUT",
                 "header": [
@@ -19057,7 +19057,7 @@
                 ],
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n  \"photos\": [\n    \"https://files.ouego.test/deliver-1.jpg\",\n    \"https://files.ouego.test/deliver-2.jpg\",\n    \"https://files.ouego.test/deliver-3.jpg\"\n  ]\n}",
+                  "raw": "{\n  \"photos\": []\n}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -19104,7 +19104,7 @@
                   "value": "application/json"
                 }
               ],
-              "body": "{\n  \"success\": false,\n  \"message\": \"Le champ photos doit valoir ou contenir au moins 4\",\n  \"errors\": {\n    \"photos\": [\n      \"Le champ photos doit valoir ou contenir au moins 4\"\n    ]\n  }\n}"
+              "body": "{\n  \"success\": false,\n  \"message\": \"Le champ photos est obligatoire\",\n  \"errors\": {\n    \"photos\": [\n      \"Le champ photos est obligatoire\"\n    ]\n  }\n}"
             }
           ]
         },

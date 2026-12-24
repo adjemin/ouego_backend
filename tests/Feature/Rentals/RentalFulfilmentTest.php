@@ -28,7 +28,7 @@ class RentalFulfilmentTest extends TestCase
     }
 
     /** @test */
-    public function the_driver_delivers_with_four_photos_from_the_first_day()
+    public function the_driver_delivers_with_at_least_one_photo_from_the_first_day()
     {
         $rental = $this->paidRental(Rental::CONFIRMED);
 
@@ -36,13 +36,13 @@ class RentalFulfilmentTest extends TestCase
         $this->byDriver($rental, 'deliver', 4)->assertStatus(400);
 
         Carbon::setTestNow('2027-01-10 06:00:00');
-        $this->byDriver($rental, 'deliver', 3)->assertStatus(422);
-        $this->byDriver($rental, 'deliver', 4)->assertOk()->assertJsonPath('data.status', 'ONGOING')->assertJsonCount(4, 'data.photos');
+        $this->byDriver($rental, 'deliver', 0)->assertStatus(422);
+        $this->byDriver($rental, 'deliver', 1)->assertOk()->assertJsonPath('data.status', 'ONGOING')->assertJsonCount(1, 'data.photos');
 
         $this->assertSame('2027-01-10 06:00:00', $rental->fresh()->delivered_at->toDateTimeString());
         $this->assertSame(1, CustomerNotification::where(['customer_id' => $rental->customer_id, 'type' => 'rentals'])->count());
         $this->byDriver($rental, 'deliver', 4)->assertStatus(400);
-        $this->assertSame(4, $rental->photos()->count());
+        $this->assertSame(1, $rental->photos()->count());
     }
 
     /** @test */
