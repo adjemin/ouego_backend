@@ -145,4 +145,33 @@ class DriverCarTest extends TestCase
         $this->actingAs($this->driver, 'api-drivers')->putJson("/api/v1/drivers/cars/{$car->id}/update", ['date_mise_en_production' => 'récent'])
             ->assertStatus(400);
     }
+
+    /** @test */
+    public function the_driver_can_fill_in_the_whole_registration_card()
+    {
+        $car = Engin::create(['driver_id' => $this->driver->id]);
+
+        $this->actingAs($this->driver, 'api-drivers')->putJson("/api/v1/drivers/cars/{$car->id}/update", [
+            'immatriculation' => 'AA123BB', 'numero_carte_grise' => '123456', 'brand' => 'SINOTRUCK', 'serie' => 'SERIE1',
+            'carrosserie' => 'Plateau', 'color' => 'Blanc', 'nombre_essieux' => '4', 'nombre_roues' => '8', 'oil' => 'Gasoil',
+            'usages' => 'Public', 'ability_tonne' => '26', 'ptac_tonne' => '36000', 'poids_vide' => '18', 'charge_utile' => '26',
+            'puissance_fiscale' => '26', 'date_mise_en_production' => '2026-01-01', 'date_edition' => '2026-01-02',
+            'nom_proprietaire' => 'Ouego', 'cylindree' => 9726,
+        ])->assertOk();
+
+        $this->assertDatabaseHas('engins', ['id' => $car->id, 'cylindre' => '9726', 'nom_proprietaire' => 'Ouego']);
+        $json = $car->fresh()->toArray();
+        $this->assertSame(['9726', '9726', 'Public'], [$json['cylindree'], $json['cylindre'], $json['usages']]);
+    }
+
+    /** @test */
+    public function several_usages_can_be_sent()
+    {
+        $car = Engin::create(['driver_id' => $this->driver->id]);
+
+        $this->actingAs($this->driver, 'api-drivers')
+            ->putJson("/api/v1/drivers/cars/{$car->id}/update", ['usages' => ['Public', 'Privé']])->assertOk();
+
+        $this->assertSame(['Public', 'Privé'], $car->fresh()->usages);
+    }
 }

@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Models\Concerns\SerializesAppendedRelations;
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
@@ -12,7 +13,7 @@ class Engin extends Model
 
     public $table = 'engins';
 
-    protected $appends = ['pictures'];
+    protected $appends = ['pictures', 'cylindree'];
 
     public $fillable = [
         'driver_id',
@@ -54,12 +55,12 @@ class Engin extends Model
         'nombre_essieux' => 'string',
         'nombre_roues' => 'string',
         'oil' => 'string',
+        'usages' => 'array',
         'ability_tonne' => 'string',
         'ptac_tonne' => 'string',
         'poids_vide' => 'string',
         'charge_utile' => 'string',
         'puissance_fiscale' => 'string',
-        'cylindree' => 'string',
         'date_mise_en_production' => 'date',
         'date_edition' => 'date',
         'nom_proprietaire' => 'string',
@@ -88,6 +89,15 @@ class Engin extends Model
     public function serializedRelations(): array
     {
         return ['pictures'];
+    }
+
+    /** La colonne s'appelle « cylindre » ; les apps envoient « cylindree ». */
+    protected function cylindree(): Attribute
+    {
+        return Attribute::make(
+            get: fn ($value, array $attributes) => $attributes['cylindre'] ?? null,
+            set: fn ($value) => ['cylindre' => $value === null ? null : (string) $value],
+        );
     }
 
     public function pictures()
