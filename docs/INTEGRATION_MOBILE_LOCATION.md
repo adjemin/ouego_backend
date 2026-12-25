@@ -1,10 +1,11 @@
 # Location de véhicules avec chauffeur — intégration dans les apps mobiles
 
-> **Version 4.2 — 24 décembre 2026**
+> **Version 4.3 — 25 décembre 2026**
 
 | Version | Date | Ce qui change pour les apps |
 |---|---|---|
-| **4.2** | 24/12/2026 | **Chauffeur** : une seule photo suffit pour déclarer la livraison (`PUT drivers/rentals/{id}/deliver`), au lieu de 4. Retirer le minimum de 4 dans l'app ; le maximum reste 20 |
+| **4.3** | 25/12/2026 | **Chauffeur** : les dates du véhicule (`date_mise_en_production`, `date_edition`) acceptent aussi `29/09/2020`. Une date, un texte trop long ou une valeur invalide renvoie 400 avec un message à afficher, au lieu de 500 |
+| 4.2 | 24/12/2026 | **Chauffeur** : une seule photo suffit pour déclarer la livraison (`PUT drivers/rentals/{id}/deliver`), au lieu de 4. Retirer le minimum de 4 dans l'app ; le maximum reste 20 |
 | 4.1 | 21/12/2026 | **Chauffeur** : Ouego peut [suspendre une annonce](#annonce-suspendue-par-ouego). Afficher le motif, masquer « Republier » et « Supprimer », proposer de contacter le support |
 | 4.0 | 21/12/2026 | **Checklist de sécurité** du véhicule. **Chauffeur** : [11 points](#checklist-de-sécurité) à remplir à l'enregistrement du véhicule ou dans l'annonce, **obligatoires pour envoyer une nouvelle annonce**. **Client** : l'afficher sur [la fiche](#fiche) et [à l'inspection du véhicule](#inspecter-le-véhicule) |
 | 3.2 | 21/12/2026 | **Nuit** : un véhicule sans `night_price` ne se loue plus que de jour. **Client** : [la recherche](#chercher) ne renvoie que les véhicules qui acceptent le `shift` choisi ; `max_day_price` et `sort=price` portent sur le prix de ce créneau. **Chauffeur** : préciser dans [le formulaire](#annonces) de laisser le prix de nuit vide pour refuser la nuit |
@@ -17,7 +18,7 @@
 | 1.0 | 07/12/2026 | Première version : annonces, réservation, paiement, livraison et retour |
 
 **Votre copie n'a pas de numéro de version ?** Elle est antérieure à cet historique. Cherchez dans le fichier, dans cet
-ordre : « une seule photo suffit » → 4.2 ; « suspendue par Ouego » → 4.1 ; `safety_checklist` → 4.0 ; « ne se loue plus que de jour » → 3.2 ; `DELETE drivers/rental-listings` → 3.1 ; `start_time` → 3.0 ; `tiered` → 2.3 ; `check-vehicle` → 2.2 ; « ce qui est nouveau » → 2.1 ; `extensions` → 2.0 ;
+ordre : `29/09/2020` → 4.3 ; « une seule photo suffit » → 4.2 ; « suspendue par Ouego » → 4.1 ; `safety_checklist` → 4.0 ; « ne se loue plus que de jour » → 3.2 ; `DELETE drivers/rental-listings` → 3.1 ; `start_time` → 3.0 ; `tiered` → 2.3 ; `check-vehicle` → 2.2 ; « ce qui est nouveau » → 2.1 ; `extensions` → 2.0 ;
 sinon 1.0.
 
 Ce guide s'adresse aux développeurs des apps **client** et **chauffeur**. Paiement : voir
@@ -508,7 +509,7 @@ Avant la livraison, ce n'est pas un arrêt mais une annulation.
 ### Véhicule
 
 `POST drivers/cars/create` et `PUT drivers/cars/{id}/update` acceptent `immatriculation`, `numero_carte_grise`, `brand`
-et `date_mise_en_production` (`2020` ou `2020-05-01`). Immatriculation déjà prise : 400.
+et `date_mise_en_production` (`2020`, `2020-05-01` ou `01/05/2020`). Immatriculation déjà prise : 400.
 
 `car_docs` : tableau d'URL, avec la photo de la carte grise. Une annonce exige `type_engin_model_slug`, `immatriculation`,
 `date_mise_en_production`, `numero_carte_grise` **et** `car_docs` : les demander dans « Mes véhicules ».

@@ -174,4 +174,54 @@ class DriverCarTest extends TestCase
 
         $this->assertSame(['Public', 'Privé'], $car->fresh()->usages);
     }
+
+    /** @test */
+    public function dates_can_be_sent_in_french_format()
+    {
+        $car = Engin::create(['driver_id' => $this->driver->id]);
+
+        $this->actingAs($this->driver, 'api-drivers')->putJson("/api/v1/drivers/cars/{$car->id}/update", [
+            'date_mise_en_production' => '05/01/2020', 'date_edition' => '29/09/2021',
+        ])->assertOk();
+        $car->refresh();
+        $this->assertSame('2020-01-05', $car->date_mise_en_production->toDateString());
+        $this->assertSame('2021-09-29', $car->date_edition->toDateString());
+
+        // Une année seule, puis une date vidée
+        $this->actingAs($this->driver, 'api-drivers')
+            ->putJson("/api/v1/drivers/cars/{$car->id}/update", ['date_edition' => '2021'])->assertOk();
+        $this->assertSame('2021-01-01', $car->fresh()->date_edition->toDateString());
+        $this->actingAs($this->driver, 'api-drivers')
+            ->putJson("/api/v1/drivers/cars/{$car->id}/update", ['date_edition' => ''])->assertOk();
+        $this->assertNull($car->fresh()->date_edition);
+    }
+
+    public static function invalidDetails(): array
+    {
+        return [
+            'mois et année' => ['date_edition', '09/2021', "Date d'édition invalide"],
+            'jour inexistant' => ['date_edition', '31/02/2021', "Date d'édition invalide"],
+            'texte' => ['date_edition', 'récent', "Date d'édition invalide"],
+            'date future' => ['date_edition', '2999-01-01', "Date d'édition invalide"],
+            'liste comme date' => ['date_edition', ['2021-01-01'], "Date d'édition invalide"],
+            'liste comme mise en circulation' => ['date_mise_en_production', ['2021'], 'Date de mise en circulation invalide'],
+            'liste comme immatriculation' => ['immatriculation', ['AA123BB'], 'Immatriculation : valeur invalide'],
+            'liste comme texte' => ['color', ['Blanc'], 'Couleur : valeur invalide'],
+            'texte trop long' => ['nom_proprietaire', str_repeat('é', 256), 'Nom du propriétaire : 255 caractères au maximum'],
+        ];
+    }
+
+    /**
+     * @test
+     * @dataProvider invalidDetails
+     */
+    public function an_invalid_detail_is_explained(string $field, mixed $value, string $message)
+    {
+        $car = Engin::create(['driver_id' => $this->driver->id, 'color' => 'bleu']);
+
+        $this->actingAs($this->driver, 'api-drivers')
+            ->putJson("/api/v1/drivers/cars/{$car->id}/update", [$field => $value])
+            ->assertStatus(400)->assertJsonPath('message', $message);
+        $this->assertSame('bleu', $car->fresh()->color);
+    }
 }
