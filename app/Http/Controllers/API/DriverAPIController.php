@@ -541,25 +541,63 @@ class DriverAPIController extends AppBaseController
         ], 'Chauffeur récupéré avec succès');
     }
 
+    /** Champs texte de la carte grise, avec le nom montré au chauffeur. */
+    private const CAR_TEXTS = [
+        'immatriculation' => 'Immatriculation',
+        'numero_carte_grise' => 'Numéro de carte grise',
+        'brand' => 'Marque',
+        'serie' => 'Numéro de série',
+        'type_engin' => "Type d'engin",
+        'carrosserie' => 'Carrosserie',
+        'color' => 'Couleur',
+        'nombre_essieux' => "Nombre d'essieux",
+        'nombre_roues' => 'Nombre de roues',
+        'oil' => 'Carburant',
+        'ability_tonne' => 'Capacité',
+        'ptac_tonne' => 'PTAC',
+        'poids_vide' => 'Poids à vide',
+        'charge_utile' => 'Charge utile',
+        'puissance_fiscale' => 'Puissance fiscale',
+        'cylindree' => 'Cylindrée',
+        'nom_proprietaire' => 'Nom du propriétaire',
+    ];
+
+    private const CAR_DATES = [
+        'date_mise_en_production' => 'Date de mise en circulation invalide',
+        'date_edition' => "Date d'édition invalide",
+    ];
+
     /**
-     * Vérifie l'immatriculation (unique, y compris parmi les camions supprimés) et la date de mise en circulation.
-     * Une année seule (« 2020 ») devient le 1er janvier. Vérifie aussi la checklist de sécurité, si elle est envoyée. Renvoie le message d'erreur, ou null si tout est valide.
+     * Vérifie les textes, l'immatriculation (unique, y compris parmi les camions supprimés), les dates et la checklist de
+     * sécurité, s'ils sont envoyés. Les dates sont converties. Renvoie le message d'erreur, ou null si tout est valide.
      */
     private function prepareRegistration(array &$input, ?int $exceptId = null): ?string
     {
+        foreach (self::CAR_TEXTS as $field => $label) {
+            $value = $input[$field] ?? null;
+            if ($value !== null && ! is_scalar($value)) {
+                return "{$label} : valeur invalide";
+            }
+            if (mb_strlen((string) $value) > 255) {
+                return "{$label} : 255 caractères au maximum";
+            }
+        }
+
         if (!empty($input['immatriculation'])
             && Engin::withTrashed()->where('immatriculation', $input['immatriculation'])
                 ->when($exceptId, fn ($q) => $q->whereKeyNot($exceptId))->exists()) {
             return 'Cette immatriculation est déjà enregistrée';
         }
 
-        if (!empty($input['date_mise_en_production'])) {
-            $date = (string) $input['date_mise_en_production'];
-            $date = preg_match('/^\d{4}$/', $date) ? "{$date}-01-01" : $date;
-            if (Validator::make(['date' => $date], ['date' => 'date|after:1950-01-01|before_or_equal:today'])->fails()) {
-                return 'Date de mise en circulation invalide';
+        foreach (self::CAR_DATES as $field => $message) {
+            if (empty($input[$field])) {
+                continue;
             }
-            $input['date_mise_en_production'] = $date;
+            $date = $this->carDate($input[$field]);
+            if ($date === null) {
+                return $message;
+            }
+            $input[$field] = $date;
         }
 
         if ($error = SafetyChecklist::error($input)) {
@@ -570,6 +608,22 @@ class DriverAPIController extends AppBaseController
         }
 
         return null;
+    }
+
+    /** « 2020 » devient le 1er janvier et « 29/09/2020 » devient « 2020-09-29 ». Null si la date est invalide ou future. */
+    private function carDate(mixed $value): ?string
+    {
+        if (! is_scalar($value)) {
+            return null;
+        }
+        $date = trim((string) $value);
+        if (preg_match('/^\d{4}$/', $date)) {
+            $date = "{$date}-01-01";
+        } elseif (preg_match('#^(\d{1,2})/(\d{1,2})/(\d{4})$#', $date, $m)) {
+            $date = sprintf('%s-%02d-%02d', $m[3], $m[2], $m[1]);
+        }
+
+        return Validator::make(['date' => $date], ['date' => 'date|after:1950-01-01|before_or_equal:today'])->fails() ? null : $date;
     }
 
     public function updateAvailability($id, Request $request){
