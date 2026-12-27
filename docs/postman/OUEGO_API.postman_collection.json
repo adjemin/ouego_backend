@@ -18225,6 +18225,63 @@
           ]
         },
         {
+          "name": "Désigner un autre conducteur",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"designated_driver_name\": \"Koffi Yao\",\n  \"designated_driver_phone\": \"07 08 09 10 11\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/drivers/rentals/:id/designated-driver",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "drivers",
+                "rentals",
+                ":id",
+                "designated-driver"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "21"
+                }
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{driver_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Possible en `CONFIRMED` ou `ONGOING`. La réservation ne bloque alors que son véhicule : les autres annonces du propriétaire\nrestent réservables. Les deux champs sont toujours envoyés ; à `null`, le propriétaire conduit lui-même et doit être libre.\n\n**Authentification** : Jeton **chauffeur** (`driver_token`).\n\n**Erreurs** : 400 réservation non acceptée ou terminée ; 404 « Réservation introuvable » ; 409 « Vous êtes déjà occupé à ces dates : gardez un conducteur désigné » ; 422 champ absent, numéro invalide ou numéro du propriétaire."
+          },
+          "response": []
+        },
+        {
           "name": "Refuser une demande",
           "request": {
             "method": "PUT",

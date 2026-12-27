@@ -31,6 +31,13 @@ class RentalNotifier
         };
     }
 
+    public function driverChanged(Rental $rental): void
+    {
+        RentalStatusUpdated::dispatch($rental);
+        $name = $rental->designated_driver_name ?? $rental->driver?->name ?? 'le propriétaire du véhicule';
+        $this->customer($rental, 'Conducteur modifié', "Location {$this->dates($rental)} : votre conducteur est {$name}");
+    }
+
     public function paidOut(Rental $rental, int $amount): void
     {
         RentalStatusUpdated::dispatch($rental);

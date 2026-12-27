@@ -1,10 +1,11 @@
 # Location de véhicules avec chauffeur — intégration dans les apps mobiles
 
-> **Version 4.3 — 25 décembre 2026**
+> **Version 4.4 — 27 décembre 2026**
 
 | Version | Date | Ce qui change pour les apps |
 |---|---|---|
-| **4.3** | 25/12/2026 | **Chauffeur** : les dates du véhicule (`date_mise_en_production`, `date_edition`) acceptent aussi `29/09/2020`. Une date, un texte trop long ou une valeur invalide renvoie 400 avec un message à afficher, au lieu de 500 |
+| **4.4** | 27/12/2026 | **Chauffeur** : [désigner un autre conducteur](#désigner-un-autre-conducteur) après l'acceptation, avec `PUT drivers/rentals/{id}/designated-driver`. Une réservation confiée à un autre conducteur ne bloque plus les autres véhicules du propriétaire. **Client** : nouvelle notification « Conducteur modifié », recharger la réservation |
+| 4.3 | 25/12/2026 | **Chauffeur** : les dates du véhicule (`date_mise_en_production`, `date_edition`) acceptent aussi `29/09/2020`. Une date, un texte trop long ou une valeur invalide renvoie 400 avec un message à afficher, au lieu de 500 |
 | 4.2 | 24/12/2026 | **Chauffeur** : une seule photo suffit pour déclarer la livraison (`PUT drivers/rentals/{id}/deliver`), au lieu de 4. Retirer le minimum de 4 dans l'app ; le maximum reste 20 |
 | 4.1 | 21/12/2026 | **Chauffeur** : Ouego peut [suspendre une annonce](#annonce-suspendue-par-ouego). Afficher le motif, masquer « Republier » et « Supprimer », proposer de contacter le support |
 | 4.0 | 21/12/2026 | **Checklist de sécurité** du véhicule. **Chauffeur** : [11 points](#checklist-de-sécurité) à remplir à l'enregistrement du véhicule ou dans l'annonce, **obligatoires pour envoyer une nouvelle annonce**. **Client** : l'afficher sur [la fiche](#fiche) et [à l'inspection du véhicule](#inspecter-le-véhicule) |
@@ -18,7 +19,7 @@
 | 1.0 | 07/12/2026 | Première version : annonces, réservation, paiement, livraison et retour |
 
 **Votre copie n'a pas de numéro de version ?** Elle est antérieure à cet historique. Cherchez dans le fichier, dans cet
-ordre : `29/09/2020` → 4.3 ; « une seule photo suffit » → 4.2 ; « suspendue par Ouego » → 4.1 ; `safety_checklist` → 4.0 ; « ne se loue plus que de jour » → 3.2 ; `DELETE drivers/rental-listings` → 3.1 ; `start_time` → 3.0 ; `tiered` → 2.3 ; `check-vehicle` → 2.2 ; « ce qui est nouveau » → 2.1 ; `extensions` → 2.0 ;
+ordre : `designated-driver` → 4.4 ; `29/09/2020` → 4.3 ; « une seule photo suffit » → 4.2 ; « suspendue par Ouego » → 4.1 ; `safety_checklist` → 4.0 ; « ne se loue plus que de jour » → 3.2 ; `DELETE drivers/rental-listings` → 3.1 ; `start_time` → 3.0 ; `tiered` → 2.3 ; `check-vehicle` → 2.2 ; « ce qui est nouveau » → 2.1 ; `extensions` → 2.0 ;
 sinon 1.0.
 
 Ce guide s'adresse aux développeurs des apps **client** et **chauffeur**. Paiement : voir
@@ -341,7 +342,8 @@ Après un arrêt, `paid` peut dépasser `total` : le client a réellement payé 
 `start_time`, `end_time` et `hours_per_day` : à afficher au client **et au chauffeur**. `end_time` peut tomber le
 lendemain. Les trois sont `null` sur les anciennes réservations, dont `conditions` garde `day_start` et `day_end`.
 
-`driver` est rempli à partir de `CONFIRMED` : c'est le conducteur désigné, ou le propriétaire.
+`driver` est rempli à partir de `CONFIRMED` : c'est le conducteur désigné, ou le propriétaire. Il peut changer
+pendant la location : à la notification « Conducteur modifié », recharger la réservation.
 
 #### Inspecter le véhicule
 
@@ -708,6 +710,7 @@ encore ouvrir une annonce supprimée : gérer le 404.
 |---|---|
 | `GET drivers/rentals`, `GET drivers/rentals/{id}` | Demandes payées et réservations |
 | `PUT drivers/rentals/{id}/accept` `{designated_driver_name?, designated_driver_phone?}` | `REQUESTED`, avant `respond_by` |
+| `PUT drivers/rentals/{id}/designated-driver` `{designated_driver_name, designated_driver_phone}` | `CONFIRMED` ou `ONGOING` : [changer de conducteur](#désigner-un-autre-conducteur) |
 | `PUT drivers/rentals/{id}/refuse` | `REQUESTED` |
 | `PUT drivers/rentals/{id}/cancel` `{reason?}` | Avant la livraison. Après acceptation : pénalité, et annonce moins visible 30 jours |
 | `PUT drivers/rentals/{id}/deliver` `{photos: [url, …]}` | `CONFIRMED`, du premier jour à 24 h après la fin des dates, 1 à 20 photos |
@@ -742,6 +745,37 @@ location) et il est crédité 24 h après la fin de la période :
 | `HELD` | Bloqué par Ouego, contacter le support |
 | `PAID` | Versé au portefeuille |
 | `CANCELLED` | Annulé |
+
+### Désigner un autre conducteur
+
+Un propriétaire qui a plusieurs véhicules peut confier une réservation à un autre conducteur, en l'acceptant ou plus tard :
+
+```
+PUT /api/v1/drivers/rentals/{id}/designated-driver
+```
+```json
+{ "designated_driver_name": "Koffi Yao", "designated_driver_phone": "07 08 09 10 11" }
+```
+
+La réponse est la réservation. Le client est prévenu et voit le nom et le numéro du conducteur.
+
+| Réservation | Ce qu'elle bloque à ses dates |
+|---|---|
+| Sans conducteur désigné | Le véhicule et le propriétaire : **ses autres annonces n'apparaissent pas dans la recherche** et il ne reçoit pas de course |
+| Avec un conducteur désigné | Le véhicule seulement |
+
+À afficher au propriétaire de plusieurs véhicules : « Désignez un conducteur pour que vos autres véhicules restent
+réservables à ces dates ».
+
+Pour conduire de nouveau lui-même, il envoie les deux champs à `null` : il doit être libre à ces dates.
+
+| Code | `message` |
+|---|---|
+| 400 | « Le conducteur ne peut être changé que sur une réservation acceptée et non terminée » |
+| 404 | « Réservation introuvable » |
+| 409 | « Vous êtes déjà occupé à ces dates : gardez un conducteur désigné » |
+| 422 | Champ absent, nom ou numéro manquant, numéro invalide |
+| 422 | « Ce numéro est le vôtre : laissez le conducteur vide si vous conduisez vous-même » (aussi à l'acceptation) |
 
 ### Répondre à une prolongation
 

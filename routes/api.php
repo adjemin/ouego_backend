@@ -228,6 +228,7 @@ Route::prefix('v1/')->group(function () {
             Route::put('{id}/accept', 'accept');
             Route::put('{id}/refuse', 'refuse');
             Route::put('{id}/cancel', 'cancel');
+            Route::put('{id}/designated-driver', 'designateDriver');
             Route::put('{id}/deliver', 'deliver');
             Route::put('{id}/return', 'returnVehicle');
             Route::put('{id}/ready', 'ready');

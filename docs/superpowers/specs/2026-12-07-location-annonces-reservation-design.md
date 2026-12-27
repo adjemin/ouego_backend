@@ -98,7 +98,7 @@ Deux contraintes d'exclusion PostgreSQL (extension `btree_gist`) sur les réserv
 (`PAYMENT_PENDING`, `REQUESTED`, `CONFIRMED`, `ONGOING`, `FINISHED`, `CLOSED`) :
 
 - même véhicule : dates de location **plus** jours de remise en état ;
-- même chauffeur : dates de location seules (il peut conduire un autre de ses véhicules pendant la remise en état).
+- même chauffeur, sauf si un autre conducteur est désigné : dates de location seules (il peut conduire un autre de ses véhicules pendant la remise en état).
 
 Toute opération qui change la disponibilité (réserver, accepter, bloquer des jours, accepter une course ou une
 ancienne location) verrouille d'abord la ligne du chauffeur. Les contraintes sont le dernier rempart.
@@ -160,7 +160,7 @@ Exemple de contrôle : 3 jours à 50 000, chantier à 12 km, 1 000 XOF/km → cl
 Contrôlée à la recherche, à la réservation et à l'acceptation. Un véhicule est libre si, sur toute la période :
 
 - il n'a ni réservation active, ni jour bloqué, ni remise en état (celle de la nouvelle location comprise) ;
-- son chauffeur n'a ni réservation active, ni ancienne location en cours ou à venir, ni course.
+- son chauffeur n'a ni réservation active qu'il conduit lui-même, ni ancienne location en cours ou à venir, ni course.
 
 **[Proposé]** Une réservation bloque les dates quel que soit le créneau, et dès l'attente de paiement.
 
@@ -213,8 +213,9 @@ PAYMENT_PENDING → REQUESTED → CONFIRMED → ONGOING → FINISHED → CLOSED
   coupé. Un paiement confirmé après l'annulation est remboursé en entier.
 - **Réservation du jour même [Précisé au plan]** : le chauffeur doit répondre avant la fin du premier jour, même si les 2 h
   ne sont pas écoulées. Un paiement confirmé après ce premier jour annule la réservation et la rembourse à 100 %.
-- **Chauffeur désigné [Proposé]** : à l'acceptation, le propriétaire peut indiquer le nom et le numéro d'un autre
-  conducteur, affichés au client. Le calendrier et le versement restent ceux du propriétaire.
+- **Chauffeur désigné [Décidé le 27/12/2026]** : à l'acceptation ou plus tard, jusqu'à la fin de la location, le
+  propriétaire peut indiquer le nom et le numéro d'un autre conducteur, affichés au client. La réservation n'occupe alors
+  que son véhicule : ses autres annonces restent réservables et il peut recevoir des courses. Le versement reste le sien.
 - **Réception non confirmée [Proposé]** : considérée comme faite après 24 h. Elle ne bloque pas le versement.
 - **Véhicule jamais livré [Proposé]** : dès le lendemain du jour de début, le client peut annuler et être remboursé à
   100 %, et Ouego est alerté. Sans action, la réservation est annulée et remboursée 24 h après la fin des dates
