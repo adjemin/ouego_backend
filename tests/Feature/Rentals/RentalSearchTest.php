@@ -80,6 +80,16 @@ class RentalSearchTest extends TestCase
     }
 
     /** @test */
+    public function a_listing_without_a_max_distance_is_offered_everywhere()
+    {
+        $this->fakeGoogle(500, 'Korhogo');
+        $anywhere = $this->listing(['max_distance_km' => null]);
+        $this->listing(['max_distance_km' => 50]);
+
+        $this->assertSame([$anywhere->id], $this->ids(['latitude' => 9.46, 'longitude' => -5.63]));
+    }
+
+    /** @test */
     public function filters_narrow_the_results()
     {
         $this->fakeGoogle();

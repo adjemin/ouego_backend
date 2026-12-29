@@ -26,10 +26,11 @@ class Rental extends Model
     const CLOSED = 'CLOSED';
     const CANCELLED = 'CANCELLED';
 
-    /** Occupent le véhicule, et le chauffeur s'il conduit lui-même (même liste que les contraintes d'exclusion de la base). */
+    /** Occupent le véhicule (même liste que la contrainte rentals_vehicle_no_overlap). */
     const ACTIVE = [self::PAYMENT_PENDING, self::REQUESTED, self::CONFIRMED, self::ONGOING, self::FINISHED, self::CLOSED];
     /** En attente du paiement ou de la réponse du chauffeur. */
     const AWAITING = [self::PAYMENT_PENDING, self::REQUESTED];
+    /** Non terminées : occupent aussi le propriétaire s'il conduit lui-même (voir scopeOccupyingOwner). */
     const IN_PROGRESS = [self::PAYMENT_PENDING, self::REQUESTED, self::CONFIRMED, self::ONGOING];
 
     /** Après la fin des dates, le chauffeur qui a oublié peut encore déclarer la livraison. */
@@ -92,18 +93,19 @@ class Rental extends Model
         'stopped_at' => 'datetime',
     ];
 
-    /**
-     * Sans conducteur désigné, le propriétaire conduit : la réservation l'occupe aussi. Sinon elle n'occupe que le
-     * véhicule. Même condition que la contrainte rentals_driver_no_overlap.
-     */
+    /** Sans conducteur désigné, le propriétaire conduit lui-même. */
     public function isDrivenByOwner(): bool
     {
         return $this->designated_driver_phone === null;
     }
 
-    public function scopeDrivenByOwner(Builder $query): void
+    /**
+     * Réservations qui occupent leur propriétaire : il conduit lui-même et la location n'est pas terminée. Les autres
+     * n'occupent que le véhicule. Même condition que la contrainte rentals_driver_no_overlap.
+     */
+    public function scopeOccupyingOwner(Builder $query): void
     {
-        $query->whereNull('rentals.designated_driver_phone');
+        $query->whereNull('rentals.designated_driver_phone')->whereIn('rentals.status', self::IN_PROGRESS);
     }
 
     public static function generateReference(): string

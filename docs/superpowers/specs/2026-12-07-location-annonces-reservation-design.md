@@ -94,11 +94,11 @@ Colonnes ajoutées : `invoices.rental_id` et `transactions.rental_id`. Une factu
 
 ### Protection contre la double réservation
 
-Deux contraintes d'exclusion PostgreSQL (extension `btree_gist`) sur les réservations actives
-(`PAYMENT_PENDING`, `REQUESTED`, `CONFIRMED`, `ONGOING`, `FINISHED`, `CLOSED`) :
+Deux contraintes d'exclusion PostgreSQL (extension `btree_gist`) :
 
-- même véhicule : dates de location **plus** jours de remise en état ;
-- même chauffeur, sauf si un autre conducteur est désigné : dates de location seules (il peut conduire un autre de ses véhicules pendant la remise en état).
+- même véhicule, toutes les réservations sauf `CANCELLED` : dates de location **plus** jours de remise en état ;
+- même chauffeur, réservations non terminées (`PAYMENT_PENDING`, `REQUESTED`, `CONFIRMED`, `ONGOING`) **[Décidé le
+  29/12/2026]**, sauf si un autre conducteur est désigné : dates de location seules (il peut conduire un autre de ses véhicules pendant la remise en état).
 
 Toute opération qui change la disponibilité (réserver, accepter, bloquer des jours, accepter une course ou une
 ancienne location) verrouille d'abord la ligne du chauffeur. Les contraintes sont le dernier rempart.
@@ -150,7 +150,7 @@ Exemple de contrôle : 3 jours à 50 000, chantier à 12 km, 1 000 XOF/km → cl
   uniquement, année minimale.
 - 20 résultats par page. Tri par défaut : distance. Autres tris : prix par jour croissant, année la plus récente.
   Le tri par note arrive avec les avis, à l'étape 3 ; d'ici là, la note est vide.
-- **[Proposé]** La distance maximale du chauffeur est comparée à la distance **à vol d'oiseau**, calculée en base.
+- **[Proposé]** La distance maximale du chauffeur est comparée à la distance **à vol d'oiseau**, calculée en base. Facultative depuis le 29/12/2026 : vide, l'annonce est proposée partout.
   La distance par la route, payante chez Google, ne sert qu'au prix : un seul appel groupé par page.
 - Si Google ne répond pas, les résultats s'affichent sans prix total et la réservation est refusée temporairement.
   Un échec n'est jamais mis en cache.

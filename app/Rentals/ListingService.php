@@ -210,7 +210,6 @@ class ListingService
             'payload_tonnes' => $listing->payload_tonnes !== null,
             'bucket_volume_m3' => $car?->type_engin !== self::TIPPER || $listing->bucket_volume_m3 !== null,
             'departure' => $listing->departure_latitude !== null && $listing->departure_longitude !== null && filled($listing->departure_address),
-            'max_distance_km' => $listing->max_distance_km !== null,
             'photos' => $positions->count() >= self::MIN_PHOTOS,
             'photos.front' => $positions->contains('front'),
             'photos.back' => $positions->contains('back'),

@@ -186,6 +186,16 @@ class RentalBookingTest extends TestCase
     }
 
     /** @test */
+    public function a_listing_without_a_max_distance_can_be_booked_far_away()
+    {
+        $this->fakeGoogle(12);
+        $far = ['latitude' => 6.82, 'longitude' => -5.27];
+
+        $this->book($this->listing(['max_distance_km' => 50]), $this->customer, $far)->assertStatus(400);
+        $this->book($this->listing(['max_distance_km' => null]), $this->customer, $far)->assertOk();
+    }
+
+    /** @test */
     public function the_listing_limits_are_enforced()
     {
         $this->fakeGoogle(12);

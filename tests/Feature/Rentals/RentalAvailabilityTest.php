@@ -130,6 +130,51 @@ class RentalAvailabilityTest extends TestCase
         $this->assertFree(true, '2026-12-18', '2026-12-19', $second);
     }
 
+    /**
+     * @test
+     * @dataProvider endedStatuses
+     */
+    public function the_owner_is_free_as_soon_as_the_rental_ends_but_the_vehicle_keeps_its_days(string $ended)
+    {
+        $rental = $this->book('2026-12-08', '2026-12-10', ['status' => Rental::ONGOING]);
+        $rental->extensions()->create([
+            'previous_end_date' => '2026-12-10', 'new_end_date' => '2026-12-11',
+            'days' => 1, 'unit_price' => 50000, 'amount' => 50000, 'respond_by' => now()->addHour(),
+        ]);
+        $second = $this->listing(['driver_id' => $this->listing->driver_id]);
+        $availability = app(RentalAvailability::class);
+        $days = fn (RentalListing $listing) => $availability->unavailableDays($listing, Carbon::parse('2026-12-01'));
+
+        $this->assertFree(false, '2026-12-09', '2026-12-11', $second);
+        $this->assertFree(false, '2026-12-11', '2026-12-11', $second);
+        $this->assertTrue($availability->driverHasRental($rental->driver_id, today(), today()));
+
+        $rental->update(['status' => $ended]);
+
+        $this->assertFree(true, '2026-12-09', '2026-12-11', $second);
+        $this->assertSame([], $days($second));
+        $this->assertFalse($availability->driverHasRental($rental->driver_id, today(), today()));
+        $this->assertTrue($availability->excludeDriversWithRental(Driver::query(), today(), today())->whereKey($rental->driver_id)->exists());
+        $this->assertFree(false, '2026-12-09', '2026-12-10');
+    }
+
+    /**
+     * @test
+     * @dataProvider endedStatuses
+     */
+    public function the_database_accepts_a_rental_of_another_vehicle_once_the_first_has_ended(string $ended)
+    {
+        $this->book('2026-12-08', '2026-12-10', ['status' => $ended]);
+        $second = $this->listing(['driver_id' => $this->listing->driver_id]);
+
+        $this->assertTrue($this->book('2026-12-09', '2026-12-11', ['rental_listing_id' => $second->id])->exists);
+    }
+
+    public static function endedStatuses(): array
+    {
+        return ['terminée' => [Rental::FINISHED], 'clôturée' => [Rental::CLOSED]];
+    }
+
     /** @test */
     public function blocked_days_are_not_free()
     {
