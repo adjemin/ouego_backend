@@ -96,11 +96,11 @@ class RentalListing extends Model
                 ->where(fn ($q) => $q->where('is_blocked', false)->orWhereNull('is_blocked')));
     }
 
-    /** Chantier à portée du véhicule : distance à vol d'oiseau depuis son point de départ. */
+    /** Chantier à portée du véhicule : distance à vol d'oiseau depuis son point de départ. Sans distance maximale, partout. */
     public function scopeWithinReach(Builder $query, float $latitude, float $longitude): void
     {
         $query->whereRaw(
-            'ST_DWithin(departure_point, ST_SetSRID(ST_MakePoint(?, ?), 4326)::geography, max_distance_km * 1000)',
+            '(max_distance_km IS NULL OR ST_DWithin(departure_point, ST_SetSRID(ST_MakePoint(?, ?), 4326)::geography, max_distance_km * 1000))',
             [$longitude, $latitude],
         );
     }

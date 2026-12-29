@@ -169,7 +169,6 @@ class DriverListingTest extends TestCase
             'moins de 4 photos' => ['photos', [], [], ['back']],
             'point de départ' => ['departure', ['departure_latitude' => null, 'departure_longitude' => null]],
             'adresse du point de départ' => ['departure', ['departure_address' => null]],
-            'distance maximale' => ['max_distance_km', ['max_distance_km' => null]],
             'immatriculation' => ['immatriculation', [], ['immatriculation' => null]],
             'numéro de carte grise' => ['carte_grise', [], ['numero_carte_grise' => null]],
             'document de carte grise' => ['carte_grise', [], ['car_docs' => '[]']],
@@ -253,6 +252,19 @@ class DriverListingTest extends TestCase
         $this->assertEqualsCanonicalizing(['year', 'immatriculation', 'carte_grise', 'model'], $vehicle);
 
         $this->api('GET', "/{$this->own()->id}")->assertOk()->assertJsonPath('data.missing_details', []);
+    }
+
+    /** @test */
+    public function the_max_distance_is_optional()
+    {
+        $this->fakeGoogle();
+        $draft = $this->own(['status' => RentalListing::DRAFT, 'max_distance_km' => null]);
+        $this->api('PUT', "/{$draft->id}/submit")->assertOk()->assertJsonPath('data.status', 'PENDING_REVIEW');
+
+        // L'effacer sur une annonce en ligne lève la limite, sans nouvelle validation
+        $online = $this->own(['max_distance_km' => 30]);
+        $this->api('PUT', "/{$online->id}", ['max_distance_km' => null])->assertOk()
+            ->assertJsonPath('data.status', 'PUBLISHED')->assertJsonPath('data.max_distance_km', null);
     }
 
     /** @test */

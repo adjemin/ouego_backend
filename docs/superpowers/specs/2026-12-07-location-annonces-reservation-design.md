@@ -150,7 +150,7 @@ Exemple de contrôle : 3 jours à 50 000, chantier à 12 km, 1 000 XOF/km → cl
   uniquement, année minimale.
 - 20 résultats par page. Tri par défaut : distance. Autres tris : prix par jour croissant, année la plus récente.
   Le tri par note arrive avec les avis, à l'étape 3 ; d'ici là, la note est vide.
-- **[Proposé]** La distance maximale du chauffeur est comparée à la distance **à vol d'oiseau**, calculée en base.
+- **[Proposé]** La distance maximale du chauffeur est comparée à la distance **à vol d'oiseau**, calculée en base. Facultative depuis le 29/12/2026 : vide, l'annonce est proposée partout.
   La distance par la route, payante chez Google, ne sert qu'au prix : un seul appel groupé par page.
 - Si Google ne répond pas, les résultats s'affichent sans prix total et la réservation est refusée temporairement.
   Un échec n'est jamais mis en cache.

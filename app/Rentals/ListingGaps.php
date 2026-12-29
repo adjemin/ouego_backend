@@ -29,7 +29,6 @@ class ListingGaps
             'payload_tonnes' => 'Charge utile manquante : indiquez le poids maximal transporté, en tonnes.',
             'bucket_volume_m3' => 'Volume de la benne manquant : indiquez-le en m³.',
             'departure' => "Zone de mise à disposition incomplète : indiquez l'adresse du véhicule et placez-le sur la carte.",
-            'max_distance_km' => 'Distance maximale manquante : indiquez jusqu\'à combien de kilomètres vous vous déplacez.',
             'photos' => 'Photos insuffisantes : ajoutez au moins 4 photos du véhicule.',
             'photos.front' => "Photo manquante : ajoutez une photo de l'avant du véhicule.",
             'photos.back' => "Photo manquante : ajoutez une photo de l'arrière du véhicule.",

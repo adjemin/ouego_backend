@@ -1,10 +1,11 @@
 # Location de véhicules avec chauffeur — intégration dans les apps mobiles
 
-> **Version 4.4 — 27 décembre 2026**
+> **Version 4.5 — 29 décembre 2026**
 
 | Version | Date | Ce qui change pour les apps |
 |---|---|---|
-| **4.4** | 27/12/2026 | **Chauffeur** : [désigner un autre conducteur](#désigner-un-autre-conducteur) après l'acceptation, avec `PUT drivers/rentals/{id}/designated-driver`. Une réservation confiée à un autre conducteur ne bloque plus les autres véhicules du propriétaire. **Client** : nouvelle notification « Conducteur modifié », recharger la réservation |
+| **4.5** | 29/12/2026 | **Chauffeur** : `max_distance_km` devient facultatif dans [l'annonce](#annonces). Vide, le véhicule est proposé pour tous les chantiers, quelle que soit la distance. Ne plus rendre ce champ obligatoire dans le formulaire |
+| 4.4 | 27/12/2026 | **Chauffeur** : [désigner un autre conducteur](#désigner-un-autre-conducteur) après l'acceptation, avec `PUT drivers/rentals/{id}/designated-driver`. Une réservation confiée à un autre conducteur ne bloque plus les autres véhicules du propriétaire. **Client** : nouvelle notification « Conducteur modifié », recharger la réservation |
 | 4.3 | 25/12/2026 | **Chauffeur** : les dates du véhicule (`date_mise_en_production`, `date_edition`) acceptent aussi `29/09/2020`. Une date, un texte trop long ou une valeur invalide renvoie 400 avec un message à afficher, au lieu de 500 |
 | 4.2 | 24/12/2026 | **Chauffeur** : une seule photo suffit pour déclarer la livraison (`PUT drivers/rentals/{id}/deliver`), au lieu de 4. Retirer le minimum de 4 dans l'app ; le maximum reste 20 |
 | 4.1 | 21/12/2026 | **Chauffeur** : Ouego peut [suspendre une annonce](#annonce-suspendue-par-ouego). Afficher le motif, masquer « Republier » et « Supprimer », proposer de contacter le support |
@@ -19,7 +20,7 @@
 | 1.0 | 07/12/2026 | Première version : annonces, réservation, paiement, livraison et retour |
 
 **Votre copie n'a pas de numéro de version ?** Elle est antérieure à cet historique. Cherchez dans le fichier, dans cet
-ordre : `designated-driver` → 4.4 ; `29/09/2020` → 4.3 ; « une seule photo suffit » → 4.2 ; « suspendue par Ouego » → 4.1 ; `safety_checklist` → 4.0 ; « ne se loue plus que de jour » → 3.2 ; `DELETE drivers/rental-listings` → 3.1 ; `start_time` → 3.0 ; `tiered` → 2.3 ; `check-vehicle` → 2.2 ; « ce qui est nouveau » → 2.1 ; `extensions` → 2.0 ;
+ordre : « quelle que soit la distance » → 4.5 ; `designated-driver` → 4.4 ; `29/09/2020` → 4.3 ; « une seule photo suffit » → 4.2 ; « suspendue par Ouego » → 4.1 ; `safety_checklist` → 4.0 ; « ne se loue plus que de jour » → 3.2 ; `DELETE drivers/rental-listings` → 3.1 ; `start_time` → 3.0 ; `tiered` → 2.3 ; `check-vehicle` → 2.2 ; « ce qui est nouveau » → 2.1 ; `extensions` → 2.0 ;
 sinon 1.0.
 
 Ce guide s'adresse aux développeurs des apps **client** et **chauffeur**. Paiement : voir
@@ -586,6 +587,10 @@ Le chauffeur indique pour chaque point s'il est conforme (`true`) ou non (`false
 **Prix de nuit** (facultatif) : renseigné, le véhicule est proposé de jour, de nuit et jour et nuit ; à `null`, de jour
 seulement. L'écrire sous le champ : « Laissez vide si vous ne travaillez pas la nuit ».
 
+**Distance maximale** (facultative) : `max_distance_km`, de 1 à 1000, à vol d'oiseau depuis le point de départ. À `null`, le
+véhicule est proposé pour tous les chantiers, quelle que soit la distance. L'écrire sous le champ : « Laissez vide pour
+recevoir toutes les demandes ». Pour retirer une limite déjà enregistrée, envoyer `"max_distance_km": null`.
+
 **Horaires et retard : retirer ces champs du formulaire.** `day_start`, `day_end` et `late_fee_per_day` n'existent plus ;
 une ancienne version qui les envoie n'a pas d'erreur, ils sont ignorés et absents des réponses.
 
@@ -656,7 +661,7 @@ dans la liste) : il contient alors aussi les champs de l'annonce (`listing`).
 
 | Code | Élément |
 |---|---|
-| `day_price`, `condition`, `payload_tonnes`, `max_distance_km`, `departure` | Champs de l'annonce |
+| `day_price`, `condition`, `payload_tonnes`, `departure` | Champs de l'annonce |
 | `bucket_volume_m3` | Camions-bennes seulement |
 | `photos`, `photos.front`, `photos.back`, `photos.side`, `photos.interior` | 4 à 10 photos ; `photos.interior` accepte `interior` ou `bucket` |
 | `conditions.fuel`, `conditions.usage_zone` | Conditions |

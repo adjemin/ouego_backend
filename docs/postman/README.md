@@ -1,10 +1,11 @@
 # Collection Postman de l'API OUEGO
 
-> **Version 3.3 — 25 décembre 2026**
+> **Version 3.4 — 29 décembre 2026**
 
 | Version | Date | Ce qui change dans la collection |
 |---|---|---|
-| **3.3** | 25/12/2026 | Véhicule du chauffeur : dates acceptées au format `29/09/2020` ; 400 avec un message pour une date ou un texte invalide (descriptions) |
+| **3.4** | 29/12/2026 | Location : `max_distance_km` facultatif dans l'annonce ; vide, aucune limite de distance (descriptions). Contient aussi la route `PUT drivers/rentals/{id}/designated-driver`, ajoutée le 27/12 sans changement de version |
+| 3.3 | 25/12/2026 | Véhicule du chauffeur : dates acceptées au format `29/09/2020` ; 400 avec un message pour une date ou un texte invalide (descriptions) |
 | 3.2 | 24/12/2026 | Location : une seule photo suffit pour déclarer la livraison, au lieu de 4 (description et exemple 422) |
 | 3.1 | 21/12/2026 | Location : une annonce suspendue par Ouego ne peut être ni republiée ni supprimée par le chauffeur (descriptions) |
 | 3.0 | 21/12/2026 | Location : `safety_checklist` sur le véhicule et l'annonce, obligatoire pour envoyer une annonce ; visible sur la fiche et la réservation (descriptions) |
@@ -16,13 +17,13 @@
 | 1.1 | 10/12/2026 | 8 nouvelles routes pour les locations longues |
 | 1.0 | 09/12/2026 | Première version |
 
-La version figure dans le nom de la collection importée dans Postman (« OUEGO API — v3.3 (25/12/2026) »). Une collection
+La version figure dans le nom de la collection importée dans Postman (« OUEGO API — v3.4 (29/12/2026) »). Une collection
 nommée seulement « OUEGO API » est plus ancienne ou n'a pas de numéro : la remplacer. `OUEGO.postman_environment.json`
 n'a pas changé depuis la 1.0 : inutile de le réimporter.
 
 | Fichier | Contenu |
 |---|---|
-| `OUEGO_API.postman_collection.json` | Les 148 routes de l'API, en 10 dossiers, avec leur description et 275 exemples de réponse |
+| `OUEGO_API.postman_collection.json` | Les 149 routes de l'API, en 10 dossiers, avec leur description et 275 exemples de réponse |
 | `OUEGO.postman_environment.json` | Variables : adresse de l'API, numéros de test et jetons |
 
 ## Importer
