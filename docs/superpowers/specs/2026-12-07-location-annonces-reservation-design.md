@@ -94,11 +94,11 @@ Colonnes ajoutées : `invoices.rental_id` et `transactions.rental_id`. Une factu
 
 ### Protection contre la double réservation
 
-Deux contraintes d'exclusion PostgreSQL (extension `btree_gist`) sur les réservations actives
-(`PAYMENT_PENDING`, `REQUESTED`, `CONFIRMED`, `ONGOING`, `FINISHED`, `CLOSED`) :
+Deux contraintes d'exclusion PostgreSQL (extension `btree_gist`) :
 
-- même véhicule : dates de location **plus** jours de remise en état ;
-- même chauffeur, sauf si un autre conducteur est désigné : dates de location seules (il peut conduire un autre de ses véhicules pendant la remise en état).
+- même véhicule, toutes les réservations sauf `CANCELLED` : dates de location **plus** jours de remise en état ;
+- même chauffeur, réservations non terminées (`PAYMENT_PENDING`, `REQUESTED`, `CONFIRMED`, `ONGOING`) **[Décidé le
+  29/12/2026]**, sauf si un autre conducteur est désigné : dates de location seules (il peut conduire un autre de ses véhicules pendant la remise en état).
 
 Toute opération qui change la disponibilité (réserver, accepter, bloquer des jours, accepter une course ou une
 ancienne location) verrouille d'abord la ligne du chauffeur. Les contraintes sont le dernier rempart.

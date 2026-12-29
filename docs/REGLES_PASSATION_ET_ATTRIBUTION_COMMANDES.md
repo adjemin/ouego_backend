@@ -114,7 +114,7 @@ Pour éviter qu'un chauffeur ne prenne trop de commandes, la plateforme applique
 | **Maximum 5 commandes « en semaine »** actives | Au-delà, le chauffeur ne reçoit plus d'invitation. |
 | **Règle du samedi** | Le samedi, un chauffeur qui a **au moins une commande « en semaine » active** ne reçoit **aucune** nouvelle invitation. |
 | **Location en cours** | Un chauffeur dont une **location est en cours aujourd'hui** ne reçoit pas d'invitation (avec une exception pour le type « en semaine », voir 4.5). |
-| **Réservation d'un véhicule** (nouveau parcours) | Un chauffeur réservé ne reçoit pas d'invitation si sa réservation touche un jour que la course peut occuper : **aujourd'hui** (express, en journée), **aujourd'hui et demain** (de nuit), **jusqu'au samedi** (en semaine). La même règle est revérifiée à l'acceptation : « Vous avez une location sur ces dates ». |
+| **Réservation d'un véhicule** (nouveau parcours) | Un chauffeur réservé ne reçoit pas d'invitation si sa réservation, non terminée et sans autre conducteur désigné, touche un jour que la course peut occuper : **aujourd'hui** (express, en journée), **aujourd'hui et demain** (de nuit), **jusqu'au samedi** (en semaine). La même règle est revérifiée à l'acceptation : « Vous avez une location sur ces dates ». |
 
 ### 4.4 Règles par type de livraison
 

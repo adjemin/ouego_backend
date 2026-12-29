@@ -1,10 +1,11 @@
 # Location de véhicules avec chauffeur — intégration dans les apps mobiles
 
-> **Version 4.5 — 29 décembre 2026**
+> **Version 4.6 — 29 décembre 2026**
 
 | Version | Date | Ce qui change pour les apps |
 |---|---|---|
-| **4.5** | 29/12/2026 | **Chauffeur** : `max_distance_km` devient facultatif dans [l'annonce](#annonces). Vide, le véhicule est proposé pour tous les chantiers, quelle que soit la distance. Ne plus rendre ce champ obligatoire dans le formulaire |
+| **4.6** | 29/12/2026 | **Chauffeur** : dès qu'une location est terminée (`FINISHED`), [le propriétaire est libéré](#désigner-un-autre-conducteur), même le dernier jour prévu : ses autres véhicules redeviennent réservables. Rien à changer dans les apps |
+| 4.5 | 29/12/2026 | **Chauffeur** : `max_distance_km` devient facultatif dans [l'annonce](#annonces). Vide, le véhicule est proposé pour tous les chantiers, quelle que soit la distance. Ne plus rendre ce champ obligatoire dans le formulaire |
 | 4.4 | 27/12/2026 | **Chauffeur** : [désigner un autre conducteur](#désigner-un-autre-conducteur) après l'acceptation, avec `PUT drivers/rentals/{id}/designated-driver`. Une réservation confiée à un autre conducteur ne bloque plus les autres véhicules du propriétaire. **Client** : nouvelle notification « Conducteur modifié », recharger la réservation |
 | 4.3 | 25/12/2026 | **Chauffeur** : les dates du véhicule (`date_mise_en_production`, `date_edition`) acceptent aussi `29/09/2020`. Une date, un texte trop long ou une valeur invalide renvoie 400 avec un message à afficher, au lieu de 500 |
 | 4.2 | 24/12/2026 | **Chauffeur** : une seule photo suffit pour déclarer la livraison (`PUT drivers/rentals/{id}/deliver`), au lieu de 4. Retirer le minimum de 4 dans l'app ; le maximum reste 20 |
@@ -20,7 +21,7 @@
 | 1.0 | 07/12/2026 | Première version : annonces, réservation, paiement, livraison et retour |
 
 **Votre copie n'a pas de numéro de version ?** Elle est antérieure à cet historique. Cherchez dans le fichier, dans cet
-ordre : « quelle que soit la distance » → 4.5 ; `designated-driver` → 4.4 ; `29/09/2020` → 4.3 ; « une seule photo suffit » → 4.2 ; « suspendue par Ouego » → 4.1 ; `safety_checklist` → 4.0 ; « ne se loue plus que de jour » → 3.2 ; `DELETE drivers/rental-listings` → 3.1 ; `start_time` → 3.0 ; `tiered` → 2.3 ; `check-vehicle` → 2.2 ; « ce qui est nouveau » → 2.1 ; `extensions` → 2.0 ;
+ordre : « le propriétaire est libéré » → 4.6 ; « quelle que soit la distance » → 4.5 ; `designated-driver` → 4.4 ; `29/09/2020` → 4.3 ; « une seule photo suffit » → 4.2 ; « suspendue par Ouego » → 4.1 ; `safety_checklist` → 4.0 ; « ne se loue plus que de jour » → 3.2 ; `DELETE drivers/rental-listings` → 3.1 ; `start_time` → 3.0 ; `tiered` → 2.3 ; `check-vehicle` → 2.2 ; « ce qui est nouveau » → 2.1 ; `extensions` → 2.0 ;
 sinon 1.0.
 
 Ce guide s'adresse aux développeurs des apps **client** et **chauffeur**. Paiement : voir
@@ -768,6 +769,7 @@ La réponse est la réservation. Le client est prévenu et voit le nom et le num
 |---|---|
 | Sans conducteur désigné | Le véhicule et le propriétaire : **ses autres annonces n'apparaissent pas dans la recherche** et il ne reçoit pas de course |
 | Avec un conducteur désigné | Le véhicule seulement |
+| Terminée (`FINISHED`, `CLOSED`) | Le véhicule seulement, jusqu'à la fin prévue et la remise en état |
 
 À afficher au propriétaire de plusieurs véhicules : « Désignez un conducteur pour que vos autres véhicules restent
 réservables à ces dates ».
