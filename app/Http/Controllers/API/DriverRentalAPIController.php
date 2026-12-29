@@ -5,6 +5,7 @@ namespace App\Http\Controllers\API;
 use App\Http\Controllers\AppBaseController;
 use App\Http\Requests\API\AcceptRentalRequest;
 use App\Http\Requests\API\CancelRentalRequest;
+use App\Http\Requests\API\DesignateDriverRequest;
 use App\Http\Requests\API\RentalPhotosRequest;
 use App\Http\Requests\API\StopRentalRequest;
 use App\Http\Resources\Rentals\DriverRentalResource;
@@ -48,6 +49,16 @@ class DriverRentalAPIController extends AppBaseController
         );
 
         return $this->respond($rental, 'Réservation acceptée');
+    }
+
+    public function designateDriver($id, DesignateDriverRequest $request, RentalBooking $booking): JsonResponse
+    {
+        $rental = $booking->designateDriver(
+            $this->own($id), auth('api-drivers')->user(),
+            $request->validated('designated_driver_name'), $request->validated('designated_driver_phone'),
+        );
+
+        return $this->respond($rental, 'Conducteur enregistré');
     }
 
     public function refuse($id, RentalCancellation $cancellation): JsonResponse

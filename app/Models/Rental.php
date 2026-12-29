@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Carbon\Carbon;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -25,7 +26,7 @@ class Rental extends Model
     const CLOSED = 'CLOSED';
     const CANCELLED = 'CANCELLED';
 
-    /** Occupent le véhicule et le chauffeur (même liste que les contraintes d'exclusion de la base). */
+    /** Occupent le véhicule, et le chauffeur s'il conduit lui-même (même liste que les contraintes d'exclusion de la base). */
     const ACTIVE = [self::PAYMENT_PENDING, self::REQUESTED, self::CONFIRMED, self::ONGOING, self::FINISHED, self::CLOSED];
     /** En attente du paiement ou de la réponse du chauffeur. */
     const AWAITING = [self::PAYMENT_PENDING, self::REQUESTED];
@@ -90,6 +91,20 @@ class Rental extends Model
         'stop_day' => 'date:Y-m-d',
         'stopped_at' => 'datetime',
     ];
+
+    /**
+     * Sans conducteur désigné, le propriétaire conduit : la réservation l'occupe aussi. Sinon elle n'occupe que le
+     * véhicule. Même condition que la contrainte rentals_driver_no_overlap.
+     */
+    public function isDrivenByOwner(): bool
+    {
+        return $this->designated_driver_phone === null;
+    }
+
+    public function scopeDrivenByOwner(Builder $query): void
+    {
+        $query->whereNull('rentals.designated_driver_phone');
+    }
 
     public static function generateReference(): string
     {

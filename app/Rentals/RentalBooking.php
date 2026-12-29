@@ -182,7 +182,7 @@ class RentalBooking
             if ($rental->respond_by->isPast()) {
                 throw new RentalRefused('Le délai de réponse est dépassé');
             }
-            if (! $this->availability->isFree($rental->listing, $rental->start_date, $rental->end_date, $rental->id)) {
+            if (! $this->availability->isFree($rental->listing, $rental->start_date, $rental->end_date, $rental->id, $designatedPhone === null)) {
                 throw new RentalRefused("Vous n'êtes plus disponible à ces dates", 409);
             }
 
@@ -198,6 +198,44 @@ class RentalBooking
         });
 
         $this->notifier->statusChanged($rental);
+
+        return $rental;
+    }
+
+    /**
+     * Change le conducteur d'une réservation acceptée. Sans conducteur, le propriétaire conduit lui-même : il doit
+     * être libre sur toute la période.
+     */
+    public function designateDriver(Rental $rental, Driver $driver, ?string $name, ?string $phone): Rental
+    {
+        try {
+            $rental = DB::transaction(function () use ($rental, $driver, $name, $phone) {
+                Driver::whereKey($driver->id)->lockForUpdate()->first();
+                $rental = Rental::whereKey($rental->id)->where('driver_id', $driver->id)->lockForUpdate()->first()
+                    ?? throw new RentalRefused('Réservation introuvable', 404);
+
+                if (! in_array($rental->status, [Rental::CONFIRMED, Rental::ONGOING], true)) {
+                    throw new RentalRefused('Le conducteur ne peut être changé que sur une réservation acceptée et non terminée');
+                }
+                if ($phone === null && ! $rental->isDrivenByOwner()
+                    && ! $this->availability->isFree($rental->listing, $rental->start_date, $rental->end_date, $rental->id)) {
+                    throw $this->ownerBusy();
+                }
+
+                $rental->fill([
+                    'designated_driver_name' => $name,
+                    'designated_driver_phone' => $phone ? PhoneNumber::normalizeCi($phone) : null,
+                ])->save();
+
+                return $rental;
+            });
+        } catch (QueryException $e) {
+            throw $e->getCode() === self::EXCLUSION_VIOLATION ? $this->ownerBusy() : $e;
+        }
+
+        if ($rental->wasChanged(['designated_driver_name', 'designated_driver_phone'])) {
+            $this->notifier->driverChanged($rental);
+        }
 
         return $rental;
     }
@@ -282,6 +320,11 @@ class RentalBooking
     private function listingChanged(): RentalRefused
     {
         return new RentalRefused("L'annonce vient d'être modifiée, ouvrez-la à nouveau", 409);
+    }
+
+    private function ownerBusy(): RentalRefused
+    {
+        return new RentalRefused('Vous êtes déjà occupé à ces dates : gardez un conducteur désigné', 409);
     }
 
     private function unavailable(): RentalRefused
